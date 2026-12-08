@@ -26,6 +26,8 @@ export interface Tuning {
   landingClearanceNm: number;
   lineUpSec: number;
   rollingStartSavingSec: number;
+  immediateLineUpSec: number;
+  vacateTaxiKt: number;
   vacateSec: number;
   v1MarginKt: number;
   lineUpBehindM: number;
@@ -84,6 +86,8 @@ export const DEFAULT_TUNING: Readonly<Tuning> = Object.freeze({
   landingClearanceNm: LANDING_CLEARANCE_NM,
   lineUpSec: 10,
   rollingStartSavingSec: 4,
+  immediateLineUpSec: 3,
+  vacateTaxiKt: 15,
   vacateSec: 40,
   v1MarginKt: 10,
   lineUpBehindM: 600,
@@ -143,7 +147,9 @@ export const TUNING_FIELDS: readonly TuningField[] = [
   { group: 'Runways', key: 'landingClearanceNm', label: 'Landing clearance needed by', min: 0.5, max: 15, step: 0.5, unit: 'nm' },
   { group: 'Runways', key: 'lineUpSec', label: 'Time to line up', min: 0, max: 120, step: 1, unit: 's' },
   { group: 'Runways', key: 'rollingStartSavingSec', label: 'Rolling start saves', min: 0, max: 60, step: 1, unit: 's' },
-  { group: 'Runways', key: 'vacateSec', label: 'Time to vacate after a rejected takeoff', min: 0, max: 300, step: 5, unit: 's' },
+  { group: 'Runways', key: 'immediateLineUpSec', label: 'Line-up time, immediate takeoff', min: 0, max: 60, step: 1, unit: 's' },
+  { group: 'Runways', key: 'vacateSec', label: 'Time to vacate with no exit ahead', min: 0, max: 300, step: 5, unit: 's' },
+  { group: 'Runways', key: 'vacateTaxiKt', label: 'Taxi speed to the exit when vacating', min: 2, max: 40, step: 1, unit: 'kt' },
   { group: 'Runways', key: 'v1MarginKt', label: 'V1 below lift-off speed', min: 0, max: 60, step: 1, unit: 'kt' },
   { group: 'Runways', key: 'lineUpBehindM', label: 'Line up behind traffic once it is', min: 0, max: 4000, step: 50, unit: 'm' },
   { group: 'Runways', key: 'crossingClearM', label: 'Crossing runway clear at', min: 0, max: 1000, step: 10, unit: 'm' },

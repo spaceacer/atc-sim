@@ -163,3 +163,27 @@ Requests and how they were read:
 
 Still open: Bengaluru's real exits, taxiways and fixes (needs AD 2 VOBL charts);
 a Bengaluru ground layout; LAHSO (land and hold short) on crossing runways.
+
+# Round 6 (8 Dec 2026). Done in 0.21.0.
+
+Requests and how they were read:
+- **Pause as its own button left of the slider; 16x as its own button right of
+  it** ("it really ruins things when I accidentally go from 8x to 16x"). The
+  slider now covers 1x-8x only; Max moved to the developer panel.
+- **Speed shown like a ruler** instead of a number that changes at the side:
+  tick labels under the slider, the current one highlighted (and clickable).
+- **Line up and take off immediately, fast:** `TI`, 3 s instead of 6.
+- **Abort line-up, depending on where the plane is:** lining up, back to the
+  holding point; lined up, vacate at the nearest taxiway ahead.
+- **Small aircraft sent to an earlier taxiway so it can go before a large one,
+  while the large one also lines up:** intersection holding points (`H N4`) and
+  multiple line-ups on one runway (ICAO Doc 4444 7.9.3.2 allows more than one
+  aircraft lined up if they can see each other; FAA JO 7110.65 3-9-4 allows
+  LUAW at an intersection with conditions). Taxiing is still instant in the
+  approach mode, so "while the large plane is taxiing" is modelled as both
+  holding short at their points.
+
+Still open: a real taxi time in the approach mode (it would make the
+intersection choice matter more); LUAW limits at night; conditional clearances
+("behind the landing A320, line up and wait behind").
+

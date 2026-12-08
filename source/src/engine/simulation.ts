@@ -78,6 +78,8 @@ export const VACATE_SEC = 40;
 export const V1_MARGIN_KT = 10;
 /** Braking in a rejected takeoff, relative to normal landing braking. */
 const REJECT_BRAKING = 1.4;
+/** A vacating aircraft can turn off at an exit at least this far ahead (about 50 m). */
+const VACATE_AHEAD_NM = 50 / 1852;
 
 export const DT = 0.5;
 
@@ -518,24 +520,100 @@ export class Simulation {
 
   /** Lining up takes time; so does vacating after a cancelled line-up or a rejected takeoff. */
   private lineUpPhase(ac: Aircraft, tick: number): void {
+    if (ac.aborting && ac.vacate) {
+      this.vacateTaxi(ac, tick);
+      return;
+    }
     if (ac.groundSec <= 0) return; // lined up and waiting
     ac.groundSec = Math.max(0, ac.groundSec - DT);
     if (ac.groundSec > 0) return;
     const runway = ac.runway ?? '';
     if (ac.aborting) {
-      // Off the runway and back at the holding point, ready to be cleared again.
-      ac.aborting = false;
-      ac.takeoffCleared = false;
-      ac.status = 'waiting';
-      ac.speed = 0;
-      if (ac.runway) this.moveToRunway(ac, ac.runway);
-      this.events.push({ type: 'vacated', tick, callsign: ac.callsign, runway });
-      this.reassignIfClosed(ac);
+      // Off the runway: back to the holding point it lined up from (a line-up cancelled part way),
+      // or to the full-length holding point (vacated with no exit ahead).
+      this.finishVacate(ac, tick, undefined);
     } else if (ac.takeoffCleared) {
       this.startRoll(ac);
     } else {
       this.events.push({ type: 'linedUp', tick, callsign: ac.callsign, runway });
     }
+  }
+
+  /** Taxi along the runway to the exit chosen in startVacate, then leave it. */
+  private vacateTaxi(ac: Aircraft, tick: number): void {
+    const end = ac.runway ? findRunway(this.scenario.airport, ac.runway) : undefined;
+    const to = ac.vacate;
+    if (!end || !to) return;
+    const along = alongRunwayNm(end, ac.x, ac.y);
+    const left = to.alongNm - along;
+    // Accelerate gently to taxi speed, slow down for the turn-off.
+    const accel = 2; // kt per s
+    const turnKt = Math.min(this.tune.vacateTaxiKt, this.tune.exitKt);
+    const brakeKt = Math.sqrt(turnKt * turnKt + 2 * accel * 3600 * Math.max(0, left));
+    ac.speed = Math.max(Math.min(turnKt, 5), Math.min(this.tune.vacateTaxiKt, ac.speed + accel * DT, brakeKt));
+    const d = Math.min(Math.max(0, left), (ac.speed / 3600) * DT);
+    const h = (end.heading * Math.PI) / 180;
+    ac.x += Math.sin(h) * d;
+    ac.y += Math.cos(h) * d;
+    if (left - d <= 1e-6) this.finishVacate(ac, tick, to.name);
+  }
+
+  /**
+   * Leave the runway after a cancelled line-up or a rejected takeoff: taxi ahead to the nearest
+   * exit or taxiway (exits and intersections of this runway end), or, with none ahead, take vacateSec.
+   * Returns the exit's name, if there is one.
+   */
+  private startVacate(ac: Aircraft): string | undefined {
+    ac.aborting = true;
+    ac.takeoffCleared = false;
+    const end = ac.runway ? findRunway(this.scenario.airport, ac.runway) : undefined;
+    if (!end) {
+      ac.groundSec = this.tune.vacateSec;
+      return undefined;
+    }
+    const here = alongRunwayNm(end, ac.x, ac.y);
+    const lengthM = this.runwayLengthM(end);
+    const ways: { name: string; alongNm: number }[] = [
+      ...(end.exits ?? []).map((e) => ({ name: e.name, alongNm: e.distM / 1852 })),
+      ...(end.intersections ?? []).map((i) => ({ name: i.name, alongNm: Math.max(0, lengthM - i.remainingM) / 1852 })),
+    ];
+    let best: { name: string; alongNm: number } | undefined;
+    for (const w of ways) {
+      if (w.alongNm < here + VACATE_AHEAD_NM) continue; // it cannot turn back onto a taxiway behind it
+      if (!best || w.alongNm < best.alongNm) best = w;
+    }
+    if (best) {
+      ac.vacate = { ...best };
+      ac.groundSec = 0;
+      return best.name;
+    }
+    ac.vacate = undefined;
+    ac.groundSec = this.tune.vacateSec;
+    return undefined;
+  }
+
+  /** Off the runway and back holding short, ready to be cleared again. */
+  private finishVacate(ac: Aircraft, tick: number, exit: string | undefined): void {
+    const runway = ac.runway ?? '';
+    ac.aborting = false;
+    ac.takeoffCleared = false;
+    ac.status = 'waiting';
+    ac.speed = 0;
+    ac.vacate = undefined;
+    // Through an exit down the runway it taxis back to the full-length holding point.
+    if (exit !== undefined) ac.fromIntersection = null;
+    if (ac.runway) this.moveToRunway(ac, ac.runway, this.holdingOffsetNm(ac.runway, ac.fromIntersection));
+    const e: SimEvent = { type: 'vacated', tick, callsign: ac.callsign, runway };
+    if (exit !== undefined) e.exit = exit;
+    this.events.push(e);
+    this.reassignIfClosed(ac);
+  }
+
+  /** Distance from the threshold to an intersection holding point, nm (0 for full length or unknown). */
+  private holdingOffsetNm(runwayId: string, intersection: string | null): number {
+    const end = findRunway(this.scenario.airport, runwayId);
+    const i = intersection ? end?.intersections?.find((x) => x.name === intersection) : undefined;
+    return end && i ? Math.max(0, this.runwayLengthM(end) - i.remainingM) / 1852 : 0;
   }
 
   private startRoll(ac: Aircraft): void {
@@ -562,7 +640,7 @@ export class Simulation {
       ac.y += Math.cos(hr) * d;
       if (ac.speed === 0) {
         ac.status = 'lineup';
-        ac.groundSec = this.tune.vacateSec;
+        this.startVacate(ac);
       }
       return;
     }
@@ -728,9 +806,18 @@ export class Simulation {
       const strip = this.strips.get(other.runway)?.strip;
       if (strip === undefined || !strips.includes(strip)) continue;
       if (strip === own?.strip) {
-        if (lineUpAtNm !== null && other.runway === runway.id && other.status !== 'lineup') {
+        if (other.runway === runway.id) {
           const along = alongRunwayNm(runway, other.x, other.y);
-          if (along >= lineUpAtNm + behindNm) continue; // well down the runway, moving away
+          const waiting = other.status === 'lineup' && !other.aborting && !other.takeoffCleared;
+          if (lineUpAtNm !== null) {
+            // Well down the runway and moving away (landing aircraft slowing down, a departure rolling),
+            // or lined up there to go first.
+            if (along >= lineUpAtNm + behindNm && (other.status !== 'lineup' || !other.aborting)) continue;
+            // Multiple line-ups: lined up and waiting well behind this point (it cannot go before us).
+            if (waiting && along <= lineUpAtNm - behindNm) continue;
+          }
+          // A departure behind, lined up and waiting, does not stop a takeoff from further down.
+          if (use.takeoffFromNm !== undefined && waiting && along < use.takeoffFromNm - this.tune.crossingClearM / 1852) continue;
         }
         return other.callsign;
       }
@@ -757,7 +844,9 @@ export class Simulation {
     const onIt = Math.abs(along - at) <= margin;
     const notPast = along <= at + margin;
     if (ac.status === 'lineup') {
-      // Lined up (or lining up, or vacating): stationary, so only if it sits on the intersection,
+      // Taxiing to an exit: until it is past the intersection or has turned off before it.
+      if (ac.aborting && ac.vacate) return notPast && ac.vacate.alongNm >= at - margin;
+      // Lined up (or lining up, or backing off): stationary, so only if it sits on the intersection,
       // unless it is cleared for takeoff and about to roll through it.
       return ac.takeoffCleared && !ac.aborting ? notPast : onIt;
     }
@@ -958,6 +1047,7 @@ export class Simulation {
       case 'lineUp':
       case 'takeoff': {
         const lineUpOnly = cmd.type === 'lineUp';
+        const immediate = cmd.type === 'takeoff' && cmd.immediate === true;
         if (ac.status === 'rolling' || ac.status === 'airborne') {
           return { ok: false, message: `${ac.callsign} is already ${ac.status === 'rolling' ? 'rolling' : 'airborne'}` };
         }
@@ -978,8 +1068,9 @@ export class Simulation {
         if (!this.state.runwaysInUse.includes(runway.id)) {
           return { ok: false, message: `${ac.callsign} unable: runway ${runway.id} not in use, tailwind ${Math.round(tw)} kt` };
         }
-        // Intersection: given now, or kept from the line-up.
-        const wantedInt = cmd.intersection?.toUpperCase() ?? (ac.status === 'lineup' ? ac.fromIntersection : null);
+        // Intersection: given now, or kept from the line-up or the holding point (same runway).
+        const kept = ac.status === 'lineup' || runway.id === ac.runway ? ac.fromIntersection : null;
+        const wantedInt = cmd.intersection?.toUpperCase() ?? kept;
         if (ac.status === 'lineup' && cmd.intersection && wantedInt !== ac.fromIntersection) {
           return { ok: false, message: `${ac.callsign} is lined up ${ac.fromIntersection ? `at ${ac.fromIntersection}` : 'at the threshold'}` };
         }
@@ -997,7 +1088,7 @@ export class Simulation {
             message: `${ac.callsign} unable: ${intersection ? `${intersection.name} leaves` : `runway ${runway.id} has`} ${fmtM(available)}, ${ac.type} needs ${fmtM(needed)}`,
           };
         }
-        const where = intersection ? ` at ${intersection.name}` : '';
+        const where = intersection ? intersection.name : '';
         // Line up behind landing (or departing) traffic once it is well down the runway;
         // takeoff only with the runway clear.
         const offsetNm = intersection ? Math.max(0, lengthM - intersection.remainingM) / 1852 : 0;
@@ -1019,15 +1110,57 @@ export class Simulation {
           ac.status = 'lineup';
           // Cleared straight for takeoff, the crew lines up without stopping (a rolling start).
           ac.groundSec = Math.max(0, this.tune.lineUpSec - (lineUpOnly ? 0 : this.tune.rollingStartSavingSec));
+          if (immediate) ac.groundSec = Math.min(ac.groundSec, this.tune.immediateLineUpSec);
+        } else if (immediate) {
+          ac.groundSec = Math.min(ac.groundSec, this.tune.immediateLineUpSec);
         }
         // Arrivals close in to this runway, or one crossing it, go with the clearance.
         const info = this.arrivalTrafficInfo(runway, ac);
         if (lineUpOnly) {
-          return { ok: true, message: `${ac.callsign}${where ? ` via${where},` : ''} line up and wait runway ${runway.id}${info}` };
+          return { ok: true, message: `${ac.callsign}${where ? ` via ${where},` : ''} line up and wait runway ${runway.id}${info}` };
         }
         ac.takeoffCleared = true;
         if (ac.groundSec <= 0) this.startRoll(ac);
-        return { ok: true, message: `${ac.callsign}${where ? ` from${where},` : ''} cleared for takeoff runway ${runway.id}${info}` };
+        return {
+          ok: true,
+          message: `${ac.callsign}${where ? ` from ${where},` : ''} cleared for ${immediate ? 'immediate ' : ''}takeoff runway ${runway.id}${info}`,
+        };
+      }
+      case 'holdShort': {
+        if (ac.isArrival) return { ok: false, message: `${ac.callsign} is not a departure` };
+        if (ac.status === 'lineup' || ac.status === 'rolling') {
+          return { ok: false, message: `${ac.callsign} is on runway ${ac.runway}${ac.status === 'lineup' ? ' (A cancels the line-up)' : ''}` };
+        }
+        if (ac.status !== 'waiting') return { ok: false, message: `${ac.callsign} is airborne` };
+        const wanted = cmd.runway ?? ac.runway ?? '';
+        const runway = findRunway(airport, wanted);
+        if (!runway) {
+          const ids = airport.runways.map((r) => r.id).join(', ');
+          return { ok: false, message: `${ac.callsign}: unknown runway ${wanted} (available: ${ids})` };
+        }
+        if (!this.state.runwaysInUse.includes(runway.id)) {
+          return { ok: false, message: `${ac.callsign} unable: runway ${runway.id} not in use` };
+        }
+        const name = cmd.intersection?.toUpperCase();
+        const intersection = name ? runway.intersections?.find((i) => i.name === name) : undefined;
+        if (name && !intersection) {
+          const names = (runway.intersections ?? []).map((i) => i.name).join(', ') || 'none';
+          return { ok: false, message: `${ac.callsign}: no intersection ${name} on runway ${runway.id} (available: ${names})` };
+        }
+        const available = intersection ? intersection.remainingM : this.runwayLengthM(runway);
+        const needed = takeoffRunNeeded(ac);
+        if (needed > available) {
+          return { ok: false, message: `${ac.callsign} unable: ${intersection?.name ?? runway.id} leaves ${fmtM(available)}, ${ac.type} needs ${fmtM(needed)}` };
+        }
+        // Taxiing is instant here (no ground model in this mode).
+        ac.fromIntersection = intersection?.name ?? null;
+        this.moveToRunway(ac, runway.id, this.holdingOffsetNm(runway.id, ac.fromIntersection));
+        return {
+          ok: true,
+          message: intersection
+            ? `${ac.callsign} taxi to holding point ${intersection.name}, hold short runway ${runway.id}, ${fmtM(intersection.remainingM)} available`
+            : `${ac.callsign} taxi to holding point runway ${runway.id}, full length`,
+        };
       }
       default:
         return { ok: false, message: `${ac.callsign}: unknown instruction ${(cmd as { type: string }).type}` };
@@ -1226,13 +1359,33 @@ export class Simulation {
       this.events.push({ type: 'takeoffAborted', tick: this.state.tick, callsign: ac.callsign, runway, rolling: true });
       return { ok: true, message: `${ac.callsign} stop immediately, I say again, stop immediately, runway ${runway}` };
     }
-    // Lining up or lined up. There is no cancelling a line-up: only a takeoff clearance can be withdrawn.
+    // Lining up or lined up. A takeoff clearance is withdrawn first; a second A cancels the line-up.
     if (ac.takeoffCleared) {
       ac.takeoffCleared = false;
       this.events.push({ type: 'takeoffAborted', tick: this.state.tick, callsign: ac.callsign, runway, rolling: false });
       return { ok: true, message: `${ac.callsign} takeoff clearance cancelled, hold position runway ${runway}` };
     }
-    return { ok: false, message: `${ac.callsign} is not cleared for takeoff, nothing to abort` };
+    const at = ac.fromIntersection ? ` at ${ac.fromIntersection}` : '';
+    if (ac.groundSec > 0) {
+      // Still lining up: it stops and backs off to the holding point, taking as long as it has been at it.
+      const spent = this.tune.lineUpSec - ac.groundSec;
+      ac.aborting = true;
+      ac.vacate = undefined;
+      ac.groundSec = Math.max(2, Math.min(this.tune.lineUpSec, spent));
+      this.events.push({ type: 'lineUpCancelled', tick: this.state.tick, callsign: ac.callsign, runway });
+      return { ok: true, message: `${ac.callsign} cancel line-up, hold short runway ${runway}${at}` };
+    }
+    // Lined up: it cannot back up, so it vacates ahead at the nearest exit.
+    const exit = this.startVacate(ac);
+    const e: SimEvent = { type: 'lineUpCancelled', tick: this.state.tick, callsign: ac.callsign, runway };
+    if (exit) e.exit = exit;
+    this.events.push(e);
+    return {
+      ok: true,
+      message: exit
+        ? `${ac.callsign} line-up cancelled, vacate runway ${runway} via ${exit}, taxi back to the holding point`
+        : `${ac.callsign} line-up cancelled, vacate runway ${runway}`,
+    };
   }
 
   /** Leave approach mode; level off where the aircraft is. Returns true if an approach was cancelled. */

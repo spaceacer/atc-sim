@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="version" content="0.20.0" />
-    <title>ATC Simulator 0.20.0</title>
+    <meta name="version" content="0.21.0" />
+    <title>ATC Simulator 0.21.0</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -42,7 +42,7 @@
         <div class="wordmark">
           <span class="wordmark-dot" aria-hidden="true"></span>
           <h1>ATC Simulator</h1>
-          <span class="wordmark-version">v<span id="menu-version">0.20.0</span></span>
+          <span class="wordmark-version">v<span id="menu-version">0.21.0</span></span>
         </div>
         <div id="menu-themes" class="theme-pick" role="radiogroup" aria-label="Theme"><span>Theme</span></div>
         <button id="menu-help" type="button" class="m-link">How to play</button>
@@ -164,9 +164,11 @@
               <tr><td><code>I 27</code></td><td>Cleared to intercept: joins the centreline by itself (up to 30°), holds altitude until established, then follows the glidepath. Runway in use, within 60° of its heading, at or below 3,000 ft</td></tr>
               <tr><td><code>L 27</code></td><td>Cleared to land. Given after <code>I</code>, it must come by 4 nm out or the aircraft goes around. Given first, it covers the approach too</td></tr>
               <tr><td><code>W</code></td><td>Line up and wait (<code>W 32</code> to use another runway)</td></tr>
-              <tr><td><code>T</code></td><td>Cleared for takeoff (<code>T 32</code> for another runway)</td></tr>
+              <tr><td><code>T</code></td><td>Cleared for takeoff (<code>T 32</code> for another runway, <code>T 27 N4</code> from an intersection)</td></tr>
+              <tr><td><code>TI</code></td><td>Cleared for immediate takeoff: lines up and rolls in about 3 s instead of 6</td></tr>
+              <tr><td><code>H N4</code></td><td>Departure waiting: taxi to holding point N4 (an intersection), so <code>W</code> and <code>T</code> use it; <code>H 27</code> goes back to full length. A small aircraft at an intersection can go first while a heavy lines up behind it</td></tr>
               <tr><td><code>H</code></td><td>Hold at present position; <code>H OSKAR</code> holds at a fix. Right turns, 1-minute legs; add <code>L</code> for left turns</td></tr>
-              <tr><td><code>A</code></td><td>Go around (or cancel a landing clearance not yet on final). Departures: cancel a line-up, or abort the takeoff below V1</td></tr>
+              <tr><td><code>A</code></td><td>Go around (or cancel a landing clearance not yet on final). Departures: withdraw a takeoff clearance, cancel a line-up (lined up, it vacates at the nearest exit ahead), or abort the takeoff below V1</td></tr>
             </table>
             <p>
               Chain clauses: <code>IGO451 C PUNE C 11 T</code>. Departures wait at their runway until you line them up
@@ -176,14 +178,10 @@
               than 5 kt of tailwind and a runway closes. Session seed <span id="seed"></span>.
             </p>
           </details>
-          <p class="version">ATC Simulator <span id="version">0.20.0</span></p>
+          <p class="version">ATC Simulator <span id="version">0.21.0</span></p>
         </div>
 
-        <footer class="speed-bar">
-          <label for="speed">Speed</label>
-          <input id="speed" type="range" min="0" max="6" step="1" value="1" />
-          <output id="speed-out" for="speed">1×</output>
-        </footer>
+        <footer class="speed-bar" id="speed-bar"></footer>
       </aside>
     </main>
 
@@ -264,14 +262,10 @@
               cargo stands are south of the runway, so cargo traffic has to cross it.
             </p>
           </details>
-          <p class="version">ATC Simulator <span class="version-number">0.20.0</span></p>
+          <p class="version">ATC Simulator <span class="version-number">0.21.0</span></p>
         </div>
 
-        <footer class="speed-bar">
-          <label for="g-speed">Speed</label>
-          <input id="g-speed" type="range" min="0" max="4" step="1" value="1" />
-          <output id="g-speed-out" for="g-speed">1×</output>
-        </footer>
+        <footer class="speed-bar" id="g-speed-bar"></footer>
       </aside>
     </main>
     <!-- Shared by both modes, so it lives outside the consoles. -->
@@ -302,8 +296,8 @@
             <tr><td><code>C PUNE</code></td><td>Direct to a fix</td></tr>
             <tr><td><code>S 210</code></td><td>Speed 210 kt</td></tr>
             <tr><td><code>I 27</code> / <code>L 27</code></td><td>Intercept / cleared to land runway 27</td></tr>
-            <tr><td><code>W</code> / <code>T</code></td><td>Line up and wait / cleared for takeoff</td></tr>
-            <tr><td><code>H</code> / <code>A</code></td><td>Hold / go around, or abort a takeoff</td></tr>
+            <tr><td><code>W</code> / <code>T</code> / <code>TI</code></td><td>Line up and wait / cleared for takeoff / immediate takeoff</td></tr>
+            <tr><td><code>H</code> / <code>A</code></td><td>Hold (<code>H N4</code>: departure to holding point N4) / go around, cancel a line-up or abort a takeoff</td></tr>
           </table>
           <p>Keep aircraft 3 nm or 1,000 ft apart. Orange: a conflict is predicted within a minute. Red: separation is lost.</p>
         </section>

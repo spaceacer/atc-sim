@@ -21,7 +21,7 @@ export interface DevHost {
   /** Issue a session command and report the result in Messages. */
   command: (cmd: Command) => void;
   /** Speed control beyond the slider (x real time; 0 = pause). */
-  setSpeed: (x: number) => void;
+  setSpeed: (x: number | 'max') => void;
   /** Next click on the scope goes to `cb` (scope nm) instead of selecting; null cancels. */
   armPick: (cb: ((p: { x: number; y: number }) => void) | null) => void;
 }
@@ -134,8 +134,8 @@ export class DevPanel {
     // Speed
     const speeds = document.createElement('div');
     speeds.className = 'dev-row';
-    for (const x of [0, 0.25, 0.5, 1, 4, 16, 32, 64, 128]) {
-      speeds.append(btn(x === 0 ? 'Pause' : `${x}×`, 'small', () => this.host.setSpeed(x)));
+    for (const x of [0, 0.25, 0.5, 1, 4, 16, 32, 64, 128, 'max'] as const) {
+      speeds.append(btn(x === 0 ? 'Pause' : x === 'max' ? 'Max' : `${x}×`, 'small', () => this.host.setSpeed(x)));
     }
     fs.append(rowTitled('Sim speed', speeds));
     (fs as unknown as { fill: () => void }).fill = () => {

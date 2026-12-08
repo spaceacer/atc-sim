@@ -201,12 +201,21 @@ export class RunwayInset {
         // Holding short: queue behind the threshold.
         const r = ac.runway ? findRunway(this.airport, ac.runway) : undefined;
         if (!r) continue;
-        const k = queue.get(r.id) ?? 0;
-        queue.set(r.id, k + 1);
+        const key = `${r.id}/${ac.fromIntersection ?? ''}`;
+        const k = queue.get(key) ?? 0;
+        queue.set(key, k + 1);
         const h = (r.heading * Math.PI) / 180;
-        const back = (QUEUE_M * (k + 1)) / 1852;
-        x = r.thresholdX - Math.sin(h) * back;
-        y = r.thresholdY - Math.cos(h) * back;
+        if (ac.fromIntersection) {
+          // Holding short at an intersection: beside the runway at that point, queued sideways.
+          const along = Math.hypot(ac.x - r.thresholdX, ac.y - r.thresholdY);
+          const side = (QUEUE_M * (k + 1.5)) / 1852;
+          x = r.thresholdX + Math.sin(h) * along - Math.cos(h) * side;
+          y = r.thresholdY + Math.cos(h) * along + Math.sin(h) * side;
+        } else {
+          const back = (QUEUE_M * (k + 1)) / 1852;
+          x = r.thresholdX - Math.sin(h) * back;
+          y = r.thresholdY - Math.cos(h) * back;
+        }
       } else if (ac.status === 'airborne') {
         if (ac.altitude > elev + SHOW_FT || !this.nearRunway(ac)) continue;
       } else if (ac.status !== 'lineup' && ac.status !== 'rolling' && ac.status !== 'rollout') {
@@ -245,9 +254,9 @@ function tagFor(ac: Aircraft, airport: Airport): string {
   const kt = `${Math.round(ac.speed)}KT`;
   switch (ac.status) {
     case 'waiting':
-      return `HOLD ${ac.runway ?? ''}`;
+      return `HOLD ${ac.runway ?? ''}${ac.fromIntersection ? ` ${ac.fromIntersection}` : ''}`;
     case 'lineup':
-      if (ac.aborting) return 'VACATING';
+      if (ac.aborting) return ac.vacate ? `VACATE ${ac.vacate.name}` : 'VACATING';
       if (ac.groundSec > 0) return ac.takeoffCleared ? 'ROLLING START' : 'LINING UP';
       return ac.takeoffCleared ? 'T/O CLR' : `LINE UP ${ac.runway ?? ''}`;
     case 'rolling':

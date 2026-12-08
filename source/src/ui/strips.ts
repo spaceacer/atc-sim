@@ -135,14 +135,18 @@ export class Strips {
 
 function stateText(ac: Aircraft, inUse: readonly string[]): string {
   switch (ac.status) {
+    // Short: the state shares the line with level, route and speed (the full story is in Messages).
     case 'waiting':
-      return ac.runway && !inUse.includes(ac.runway) ? `${ac.runway} closed` : `Hold ${ac.runway}`;
-    case 'lineup':
-      if (ac.aborting) return `Vacating ${ac.runway} ${Math.ceil(ac.groundSec)}s`;
-      if (ac.groundSec > 0) return `${ac.takeoffCleared ? 'T/O' : 'Lining up'} ${ac.runway} ${Math.ceil(ac.groundSec)}s`;
-      return ac.takeoffCleared ? `T/O ${ac.runway}` : `Lined up ${ac.runway}`;
+      return ac.runway && !inUse.includes(ac.runway) ? `${ac.runway} closed` : `Hold ${ac.fromIntersection ?? ac.runway}`;
+    case 'lineup': {
+      const at = ac.fromIntersection ?? ac.runway;
+      if (ac.aborting && ac.vacate) return `Vac ${ac.vacate.name}`;
+      if (ac.aborting) return `Vac ${Math.ceil(ac.groundSec)}s`;
+      if (ac.groundSec > 0) return `${ac.takeoffCleared ? 'T/O' : 'LU'} ${Math.ceil(ac.groundSec)}s`;
+      return `${ac.takeoffCleared ? 'T/O' : 'LUAW'} ${at}`;
+    }
     case 'rolling':
-      return ac.aborting ? `Rejecting ${ac.runway}` : `Rolling ${ac.runway}`;
+      return ac.aborting ? `RTO ${ac.runway}` : `Roll ${ac.runway}`;
     case 'rollout':
       return ac.exit ? `Landed ${ac.runway} > ${ac.exit.name}` : `Landed, slowing ${ac.runway}`;
     default:

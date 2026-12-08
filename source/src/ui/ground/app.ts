@@ -9,6 +9,7 @@ import { groundAirportFor } from '../../data/ground/index.js';
 import type { GroundAirport } from '../../engine/ground/types.js';
 import { parseGroundCommand } from '../../commands/groundParser.js';
 import { GroundView } from './view.js';
+import { SpeedBar } from '../speedBar.js';
 
 /**
  * One runway handles roughly 40 mixed movements an hour, so Busy is set near
@@ -34,7 +35,6 @@ export const GROUND_TRAFFIC: readonly { id: string; label: string; traffic: Grou
 
 const NM = 1852;
 /** Slider stops for the ground mode. */
-const GROUND_SPEEDS: readonly number[] = [0, 1, 2, 4, 8];
 const MAX_LOG = 60;
 
 interface Els {
@@ -47,8 +47,7 @@ interface Els {
   rate: HTMLElement;
   wind: HTMLElement;
   runway: HTMLElement;
-  speed: HTMLInputElement;
-  speedOut: HTMLElement;
+  speedBar: HTMLElement;
   score: HTMLElement;
   scoreBox: HTMLElement;
   stats: HTMLElement;
@@ -71,6 +70,7 @@ export class GroundApp {
   private seed = 1;
   private selectedId: number | null = null;
   private speed = 1;
+  private readonly speedBar: SpeedBar;
   private accumulator = 0;
   private lastFrame = performance.now();
   private active = false;
@@ -82,6 +82,16 @@ export class GroundApp {
 
   constructor(private readonly el: Els) {
     buildTicks(el.dialTicks);
+    this.speedBar = new SpeedBar(el.speedBar, {
+      id: 'g-speed',
+      steps: [1, 2, 4, 8],
+      fast: null,
+      onChange: (v) => {
+        this.speed = typeof v === 'number' ? v : 8;
+        this.accumulator = 0;
+      },
+      refocus: () => el.input.focus(),
+    });
     this.sim = this.newSim();
     this.view = new GroundView(el.canvas, this.airport, this.sim.graph);
     this.wire();
@@ -466,8 +476,6 @@ export class GroundApp {
     input.addEventListener('keydown', (ev) => {
       if (ev.key === 'Escape') this.select(null);
     });
-    this.el.speed.addEventListener('input', () => this.setSpeed(GROUND_SPEEDS[Number(this.el.speed.value)] ?? 1));
-    this.el.speed.addEventListener('change', () => this.el.input.focus());
     this.el.newGame.addEventListener('click', () => this.restart());
   }
 
@@ -547,8 +555,7 @@ export class GroundApp {
   private setSpeed(v: number): void {
     this.speed = v;
     this.accumulator = 0;
-    this.el.speed.value = String(Math.max(0, GROUND_SPEEDS.indexOf(v)));
-    this.el.speedOut.textContent = v === 0 ? 'Paused' : `${v}×`;
+    this.speedBar.set(v);
   }
 
   private handle(events: GroundEvent[]): void {

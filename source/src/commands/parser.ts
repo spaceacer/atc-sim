@@ -12,7 +12,9 @@
 //   L rr           cleared to land runway rr (also covers the approach if I was not given)
 //   W [rr [INT]]   line up and wait (optionally on another runway, or at an intersection: W 27 N4)
 //   T [rr [INT]]   cleared for takeoff (optionally another runway, or from an intersection: T 27 N4)
+//   TI [rr [INT]]  cleared for immediate takeoff: lines up and rolls without stopping, quickly
 //   H [FIX] [L|R]  hold at a fix (or present position), right turns unless L
+//   H [rr] INT | H rr   departure waiting: taxi to holding point INT (or full length) and hold short
 //   A              go around (or cancel a landing clearance not yet established)
 // Example: "AIC12 C 240 L C 3 S 210", then "AIC12 I 27", then "AIC12 L 27"; "IGO451 C PUNE C 11 T"
 
@@ -84,6 +86,18 @@ export function parseCommand(input: string): ParseResult {
       if (arg === undefined || !RUNWAY_RE.test(arg)) return { ok: false, error: `${op} needs a runway, e.g. ${op} 27` };
       i++;
       commands.push({ type: op === 'L' ? 'land' : 'intercept', callsign, runway: arg });
+    } else if (op === 'H' && arg !== undefined && (RUNWAY_RE.test(arg) || INTERSECTION_RE.test(arg))) {
+      // Holding point for a departure: "H N4", "H 27 N4", "H 27" (full length).
+      const cmd: Command = { type: 'holdShort', callsign };
+      if (RUNWAY_RE.test(arg)) {
+        cmd.runway = arg;
+        i++;
+        if (tokens[i] !== undefined && INTERSECTION_RE.test(tokens[i])) cmd.intersection = tokens[i++];
+      } else {
+        cmd.intersection = arg;
+        i++;
+      }
+      commands.push(cmd);
     } else if (op === 'H') {
       let fix: string | undefined;
       if (arg !== undefined && FIX_RE.test(arg)) {
@@ -103,7 +117,7 @@ export function parseCommand(input: string): ParseResult {
       commands.push(cmd);
     } else if (op === 'A' || op === 'GA') {
       commands.push({ type: 'goAround', callsign });
-    } else if (op === 'T' || op === 'W' || op === 'LUAW') {
+    } else if (op === 'T' || op === 'TI' || op === 'W' || op === 'LUAW') {
       let runway: string | undefined;
       let intersection: string | undefined;
       if (arg !== undefined && RUNWAY_RE.test(arg)) {
@@ -112,12 +126,13 @@ export function parseCommand(input: string): ParseResult {
         // Optional intersection: "T 27 N4" (a taxiway name always has a digit, unlike the one-letter instructions).
         if (tokens[i] !== undefined && INTERSECTION_RE.test(tokens[i])) intersection = tokens[i++];
       }
-      const type = op === 'T' ? 'takeoff' : 'lineUp';
+      const type = op === 'W' || op === 'LUAW' ? 'lineUp' : 'takeoff';
       const cmd: Command = runway ? { type, callsign, runway } : { type, callsign };
       if (intersection) (cmd as { intersection?: string }).intersection = intersection;
+      if (op === 'TI') (cmd as { immediate?: boolean }).immediate = true;
       commands.push(cmd);
     } else {
-      return { ok: false, error: `unknown instruction "${op}" (use C, S, I, L, W, T, H or A)` };
+      return { ok: false, error: `unknown instruction "${op}" (use C, S, I, L, W, T, TI, H or A)` };
     }
   }
   return { ok: true, callsign, commands };
