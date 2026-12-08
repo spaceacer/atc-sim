@@ -17,7 +17,7 @@
 
 import { edgePoint } from './curve.js';
 import type { WeightCategory, Wind } from '../types.js';
-import { TYPE_DATA, performanceOf, takeoffRunNeeded, type TypeData } from '../aircraft/performance.js';
+import { TYPE_DATA, aerodromeCode, performanceOf, takeoffRunNeeded, type TypeData } from '../aircraft/performance.js';
 import { departureWakeSec, wakeRank } from '../rules/wake.js';
 import { createRng, nextFloat, nextInt, pick, type RngState } from '../rng.js';
 import { initialWind, updateWind, WIND_UPDATE_SEC } from '../weather.js';
@@ -31,6 +31,7 @@ import type {
   GroundRunwayEnd,
   GroundScenario,
   GroundState,
+  RunwayConfig,
 } from './types.js';
 
 export const GROUND_DT = 0.5;
@@ -107,12 +108,14 @@ export class GroundSimulation {
   private nextId = 1;
   private nextDeparture: number;
   private nextArrival: number;
-  private lastTakeoffTick = -1_000_000;
-  private lastTakeoffCategory: WeightCategory = 'light';
+  /** Last takeoff per physical runway: tick and wake category. */
+  private lastTakeoff = new Map<string, { tick: number; category: WeightCategory }>();
   private conflictPairs = new Set<string>();
   private usedCallsigns = new Set<string>();
-  /** The runway the wind calls for; with crossing runways the switch waits until both are empty. */
-  private wantRunway: string;
+  /** Runway configurations: from the airport's procedures, or each runway end in mixed mode. */
+  readonly configs: readonly RunwayConfig[];
+  /** The configuration the wind calls for; with several runways the switch waits until they are empty. */
+  private wantConfig: string;
 
   constructor(scenario: GroundScenario) {
     this.scenario = scenario;
@@ -121,17 +124,20 @@ export class GroundSimulation {
     this.rng = createRng(scenario.seed);
     this.weatherRng = createRng((scenario.seed ^ WEATHER_SALT) >>> 0);
     const wind = initialWind({ variable: scenario.windVariable, initialWind: scenario.initialWind }, this.weatherRng);
-    const first = this.bestRunway(wind, null);
-    this.graph.setRunway(this.airport.runways.find((r) => r.id === first)?.name);
+    this.configs = runwayConfigsOf(this.airport);
+    const first = this.bestConfig(wind, null);
     this.state = {
       tick: 0,
       time: 0,
       wind,
-      runway: first,
+      runway: first.departure,
+      arrivalRunway: first.arrival,
+      runwayConfig: first.id,
       aircraft: [],
       stats: { score: 0, departed: 0, parked: 0, conflicts: 0, goArounds: 0, taxiOutSec: 0, taxiInSec: 0, commandsIssued: 0 },
     };
-    this.wantRunway = first;
+    this.graph.setRunways(this.activeNames());
+    this.wantConfig = first.id;
     this.nextDeparture = Math.round(scenario.traffic.departures.firstSec / GROUND_DT);
     this.nextArrival = Math.round(scenario.traffic.arrivals.firstSec / GROUND_DT);
   }
@@ -154,13 +160,38 @@ export class GroundSimulation {
     return this.log;
   }
 
+  /** A runway end (default: the departure runway in use). */
   runwayEnd(id = this.state.runway): GroundRunwayEnd {
     return this.airport.runways.find((r) => r.id === id) ?? this.airport.runways[0];
   }
 
+  /** The arrival runway end in use. */
+  arrivalEnd(): GroundRunwayEnd {
+    return this.runwayEnd(this.state.arrivalRunway);
+  }
+
+  /** The runway configuration in use. */
+  config(): RunwayConfig {
+    return this.configs.find((c) => c.id === this.state.runwayConfig) ?? this.configs[0];
+  }
+
+  /** Physical runway of an end ("09L/27R"); one name for both ends of a single unnamed runway. */
+  physical(endId: string | null | undefined): string {
+    const end = this.runwayEnd(endId ?? this.state.runway);
+    return end.name ?? [end.id, end.oppositeId].sort().join('/');
+  }
+
+  /** Physical runways in use, departure runway first. */
+  activeNames(): string[] {
+    const out = [this.physical(this.state.runway)];
+    const arr = this.physical(this.state.arrivalRunway);
+    if (!out.includes(arr)) out.push(arr);
+    return out;
+  }
+
   /** A runway change is pending, waiting for the runways to empty. */
   get switchPending(): boolean {
-    return this.wantRunway !== this.state.runway;
+    return this.wantConfig !== this.state.runwayConfig;
   }
 
   /**
@@ -185,13 +216,16 @@ export class GroundSimulation {
 
     if (this.scenario.windVariable && tick > 0 && tick % Math.round(WIND_UPDATE_SEC / GROUND_DT) === 0) {
       updateWind(s.wind, this.weatherRng);
-      this.wantRunway = this.bestRunway(s.wind, s.runway);
+      this.wantConfig = this.bestConfig(s.wind, s.runwayConfig).id;
     }
-    if (this.wantRunway !== s.runway && this.canSwitch()) {
-      const rwy = this.wantRunway;
-      s.runway = rwy;
-      this.graph.setRunway(this.runwayEnd(rwy).name);
-      this.events.push({ type: 'runwayChanged', tick, runway: rwy });
+    if (this.wantConfig !== s.runwayConfig && this.canSwitch()) {
+      const cfg = this.configs.find((c) => c.id === this.wantConfig)!;
+      s.runwayConfig = cfg.id;
+      s.runway = cfg.departure;
+      s.arrivalRunway = cfg.arrival;
+      const rwy = cfg.departure;
+      this.graph.setRunways(this.activeNames());
+      this.events.push({ type: 'runwayChanged', tick, runway: rwy, arrivalRunway: cfg.arrival, config: cfg.id });
       for (const ac of s.aircraft) {
         if (ac.status !== 'handoff') continue;
         const dp = ac.node ? this.departurePoint(ac, ac.node) : null;
@@ -294,8 +328,8 @@ export class GroundSimulation {
     ac.status = status;
     if (status === 'final') {
       ac.runwayDist = spec.finalDist ?? 5000;
-      ac.runway = this.state.runway;
-      this.placeOnRunway(ac, this.runwayEnd(), -ac.runwayDist);
+      ac.runway = this.state.arrivalRunway;
+      this.placeOnRunway(ac, this.arrivalEnd(), -ac.runwayDist);
       ac.speed = performanceOf(ac).approachSpeed;
     } else {
       ac.node = spec.node ?? spec.stand;
@@ -564,15 +598,25 @@ export class GroundSimulation {
   ): { ok: boolean; runwayNode: string; remaining: number; intersection: boolean; why: string } | null {
     const h = this.graph.node(hold);
     if (!h.holdShort) return null;
-    const rnb = this.graph.neighbors(hold).find((n) => this.graph.node(n.to).onRunway);
-    if (!rnb || this.graph.node(rnb.to).crossing) return null;
     const rwy = this.runwayEnd();
-    const far = this.runwayEnd(rwy.oppositeId);
-    const s0 = this.alongRunway(rwy, this.graph.node(rnb.to));
-    const endAt = this.alongRunway(rwy, { x: rwy.endX ?? far.thresholdX, y: rwy.endY ?? far.thresholdY });
-    // A line-up before the threshold (a full-length start) counts from the start of the pavement.
-    const remaining = Math.round(endAt - (rwy.endX === undefined ? Math.max(0, s0) : s0));
+    const name = this.physical(rwy.id);
+    const rnb = this.graph.neighbors(hold).find((n) => this.graph.onRunwayNamed(n.to, name));
+    if (!rnb || this.graph.node(rnb.to).crossing) return null;
     const intersection = rnb.to !== rwy.lineupNode;
+    let remaining: number;
+    const declared = this.airport.procedures?.declaredDepartures?.[rwy.id];
+    if (declared) {
+      // Published departure points only, with their declared take-off run.
+      const d = declared.find((x) => x.hold === hold);
+      if (!d) return { ok: false, runwayNode: rnb.to, remaining: 0, intersection, why: `${placeLabel(hold)} is not a departure point for runway ${rwy.id}` };
+      remaining = d.tora;
+    } else {
+      const far = this.runwayEnd(rwy.oppositeId);
+      const s0 = this.alongRunway(rwy, this.graph.node(rnb.to));
+      const endAt = this.alongRunway(rwy, { x: rwy.endX ?? far.thresholdX, y: rwy.endY ?? far.thresholdY });
+      // A line-up before the threshold (a full-length start) counts from the start of the pavement.
+      remaining = Math.round(endAt - (rwy.endX === undefined ? Math.max(0, s0) : s0));
+    }
     const needed = Math.round(takeoffRunNeeded(ac) * (rwy.takeoffFactor ?? 1));
     if (remaining < 200) return { ok: false, runwayNode: rnb.to, remaining, intersection, why: `${placeLabel(hold)} is at the far end of runway ${rwy.id}` };
     if (remaining < needed) {
@@ -593,9 +637,10 @@ export class GroundSimulation {
   }
 
   /** Seconds before this departure may start its takeoff roll (minimum gap and wake turbulence). */
-  private departureWait(ac: GroundAircraft, intersection: boolean, tick: number): number {
-    const since = (tick - this.lastTakeoffTick) * GROUND_DT;
-    const need = Math.max(DEPARTURE_GAP_SEC, departureWakeSec(this.lastTakeoffCategory, ac.category, intersection));
+  private departureWait(ac: GroundAircraft, intersection: boolean, tick: number, runway: string): number {
+    const last = this.lastTakeoff.get(runway) ?? { tick: -1_000_000, category: 'light' as WeightCategory };
+    const since = (tick - last.tick) * GROUND_DT;
+    const need = Math.max(DEPARTURE_GAP_SEC, departureWakeSec(last.category, ac.category, intersection));
     return Math.max(0, need - since);
   }
 
@@ -719,14 +764,14 @@ export class GroundSimulation {
 
   private final(ac: GroundAircraft, tick: number): void {
     const perf = performanceOf(ac);
-    const rwy = this.runwayEnd();
+    const rwy = this.arrivalEnd();
     ac.runway = rwy.id;
     ac.speed = perf.approachSpeed;
     ac.runwayDist -= ac.speed * KT * GROUND_DT;
     this.placeOnRunway(ac, rwy, -ac.runwayDist);
     ac.heading = rwy.heading;
     if (ac.runwayDist > 0) return;
-    const blocker = this.runwayOccupant(ac);
+    const blocker = this.runwayOccupant(ac, this.physical(rwy.id));
     if (blocker) {
       this.state.stats.goArounds++;
       this.state.stats.score += GROUND_SCORE.goAround;
@@ -778,20 +823,47 @@ export class GroundSimulation {
   // -------------------------------------------------------------------------
   // Tower
 
+  /**
+   * The tower, one physical runway at a time: crossings, then takeoff clearances and
+   * line-ups on the departure runway. Runways in use are independent of each other
+   * (segregated parallel runways); one runway in mixed mode is the single-runway case.
+   */
   private tower(tick: number): void {
+    for (const name of this.activeNames()) this.towerRunway(tick, name);
+  }
+
+  /** The runway a crossing at holding position `hold` (next node `onto`) crosses. */
+  private crossedRunway(onto: string): string {
+    const n = this.graph.node(onto);
+    const active = this.activeNames();
+    return n.rwys?.find((r) => active.includes(r)) ?? active[0];
+  }
+
+  private towerRunway(tick: number, name: string): void {
     const s = this.state;
-    const rwy = this.runwayEnd();
-    const eta = this.nextArrivalSec();
-    const occupied = this.runwayOccupant(null) !== null;
+    const dep = this.runwayEnd();
+    const departures = this.physical(dep.id) === name;
+    const eta = this.nextArrivalSec(name);
+    const occupied = this.runwayOccupant(null, name) !== null;
+    const onThis = (a: GroundAircraft) => a.runway !== null && this.physical(a.runway) === name;
+    // A crossing request waiting at a holding position of this runway.
+    const crossingHere = (ac: GroundAircraft) =>
+      ac.status === 'taxi' &&
+      ac.crossingRequested &&
+      !ac.crossingCleared &&
+      ac.next === null &&
+      !!ac.route[0] &&
+      this.graph.node(ac.route[0]).onRunway === true &&
+      this.crossedRunway(ac.route[0]) === name;
 
     // Crossings first (they are quick): one at a time, runway clear, no arrival close,
     // and the far side clear so it never has to stop on the runway. Then departures.
-    const lining = s.aircraft.some((a) => a.status === 'lineup' || a.status === 'takeoff');
+    const lining = s.aircraft.some((a) => (a.status === 'lineup' || a.status === 'takeoff') && onThis(a));
     if (!occupied && !lining && eta >= CROSS_ARRIVAL_SEC) {
       for (const ac of s.aircraft) {
-        if (ac.status !== 'taxi' || !ac.crossingRequested || ac.crossingCleared || ac.next !== null) continue;
+        if (!crossingHere(ac)) continue;
         const here = ac.node ? this.graph.node(ac.node) : null;
-        if (!here?.holdShort || !ac.route[0] || !this.graph.node(ac.route[0]).onRunway) continue;
+        if (!here?.holdShort) continue;
         const far = ac.route[1];
         if (far && this.someoneNear(this.graph.node(far), FAR_SIDE_CLEAR_M, ac)) continue;
         ac.crossingCleared = true;
@@ -799,20 +871,21 @@ export class GroundSimulation {
         return;
       }
     }
+    if (!departures) return;
+    const rwy = dep;
 
     // Takeoff clearance for a lined-up aircraft: runway clear and the next arrival far enough out.
-    const lined = s.aircraft.find((a) => a.status === 'takeoff' && !a.takeoffCleared);
+    const lined = s.aircraft.find((a) => a.status === 'takeoff' && !a.takeoffCleared && onThis(a));
     if (lined) {
       const fromInt = lined.lineupNode !== null && lined.lineupNode !== rwy.lineupNode;
       if (
         lined.timer <= 0 &&
-        this.runwayOccupant(lined) === null &&
+        this.runwayOccupant(lined, name) === null &&
         eta >= this.takeoffSec(lined) + 10 &&
-        this.departureWait(lined, fromInt, tick) <= 0
+        this.departureWait(lined, fromInt, tick, name) <= 0
       ) {
         lined.takeoffCleared = true;
-        this.lastTakeoffTick = tick;
-        this.lastTakeoffCategory = lined.category;
+        this.lastTakeoff.set(name, { tick, category: lined.category });
       }
       return;
     }
@@ -826,15 +899,14 @@ export class GroundSimulation {
     // A crossing waiting at a holding position (with the far side clear) gets the next gap:
     // crossings take seconds, and lining up departures first could keep it waiting for ever.
     const crossingWaiting = s.aircraft.some((ac) => {
-      if (ac.status !== 'taxi' || !ac.crossingRequested || ac.crossingCleared || ac.next !== null) return false;
-      if (!ac.route[0] || !this.graph.node(ac.route[0]).onRunway) return false;
+      if (!crossingHere(ac)) return false;
       const far = ac.route[1];
       return !far || !this.someoneNear(this.graph.node(far), FAR_SIDE_CLEAR_M, ac);
     });
     if (crossingWaiting) return;
     for (const a of s.aircraft) {
-      if (a.status === 'lineup' || a.status === 'takeoff') return;
-      if (a.status === 'taxi' && this.onRunwayArea(a) && !a.vacating) return;
+      if ((a.status === 'lineup' || a.status === 'takeoff') && onThis(a)) return;
+      if (a.status === 'taxi' && this.onRunwayArea(a, name) && !a.vacating) return;
     }
     // When could each waiting departure line up? Its wake wait, and for landing traffic
     // still short of where it lines up, the time for that aircraft to roll past.
@@ -846,10 +918,10 @@ export class GroundSimulation {
         const s0 = this.alongRunway(rwy, node);
         let pass = 0;
         for (const l of s.aircraft) {
-          if (l.status !== 'landing' || l.runwayDist >= s0 + LINEUP_BEHIND_M) continue;
+          if (l.status !== 'landing' || !onThis(l) || l.runwayDist >= s0 + LINEUP_BEHIND_M) continue;
           pass = Math.max(pass, (s0 + LINEUP_BEHIND_M - l.runwayDist) / Math.max(l.speed * KT, 5));
         }
-        const wait = this.departureWait(a, fromInt, tick);
+        const wait = this.departureWait(a, fromInt, tick, name);
         return { a, wait, pass, ready: Math.max(wait, pass) };
       });
     if (candidates.length === 0) return;
@@ -864,7 +936,7 @@ export class GroundSimulation {
     if (pick.pass > 0 || pick.wait > LINEUP_EARLY_SEC) return; // its turn, but not yet
     // It will sit lined up for its wait as well: the next arrival must still be far enough out.
     // Behind landing traffic it also waits for that aircraft to vacate.
-    const behindLanding = s.aircraft.some((a) => a.status === 'landing' || (a.status === 'taxi' && a.vacating && this.onRunwayArea(a)));
+    const behindLanding = s.aircraft.some((a) => onThis(a) && (a.status === 'landing' || (a.status === 'taxi' && a.vacating && this.onRunwayArea(a, name))));
     if (eta < LINEUP_ARRIVAL_SEC + pick.wait + (behindLanding ? VACATE_ALLOWANCE_SEC : 0)) return;
     const next = pick.a;
     next.status = 'lineup';
@@ -884,32 +956,37 @@ export class GroundSimulation {
     return this.state.aircraft.some((a) => a !== self && a.status !== 'final' && Math.hypot(a.x - p.x, a.y - p.y) < r);
   }
 
-  /** Seconds until the next arrival reaches the threshold (Infinity if none). */
-  nextArrivalSec(): number {
+  /** Seconds until the next arrival reaches the threshold (of runway `name`; Infinity if none). */
+  nextArrivalSec(name?: string): number {
     let best = Infinity;
     for (const a of this.state.aircraft) {
       if (a.status !== 'final') continue;
+      if (name !== undefined && this.physical(a.runway ?? this.state.arrivalRunway) !== name) continue;
       const v = performanceOf(a).approachSpeed * KT;
       best = Math.min(best, a.runwayDist / v);
     }
     return best;
   }
 
-  /** Callsign of an aircraft on the runway (other than `self`), or null. */
-  runwayOccupant(self: GroundAircraft | null): string | null {
+  /** Callsign of an aircraft on the runway (`name`, or any runway in use; other than `self`), or null. */
+  runwayOccupant(self: GroundAircraft | null, name?: string): string | null {
     for (const a of this.state.aircraft) {
       if (a === self) continue;
-      if (a.status === 'landing' || a.status === 'lineup' || a.status === 'takeoff') return a.callsign;
-      if (a.status === 'taxi' && this.onRunwayArea(a)) return a.callsign;
+      if (a.status === 'landing' || a.status === 'lineup' || a.status === 'takeoff') {
+        if (name === undefined || this.physical(a.runway) === name) return a.callsign;
+        continue;
+      }
+      if (a.status === 'taxi' && this.onRunwayArea(a, name)) return a.callsign;
     }
     return null;
   }
 
-  /** Between the holding positions: on or about to be on the runway. */
-  onRunwayArea(ac: GroundAircraft): boolean {
-    const n = ac.node ? this.graph.node(ac.node) : null;
-    const nx = ac.next ? this.graph.node(ac.next) : null;
-    if (n?.onRunway || nx?.onRunway) return true;
+  /** Between the holding positions: on or about to be on the runway (`name`, or any in use). */
+  onRunwayArea(ac: GroundAircraft, name?: string): boolean {
+    for (const id of [ac.node, ac.next]) {
+      if (!id) continue;
+      if (name === undefined ? this.graph.node(id).onRunway : this.graph.onRunwayNamed(id, name)) return true;
+    }
     return false;
   }
 
@@ -964,14 +1041,29 @@ export class GroundSimulation {
       return cos >= Math.cos((RAPID_EXIT_DEG * Math.PI) / 180) ? RAPID_EXIT_KT : EXIT_KT;
     };
     const standSide = this.sideOf(rwy, this.graph.node(ac.stand));
+    const name = this.physical(rwy.id);
     const exits = [...this.graph.nodes.values()]
-      .filter((n) => n.onRunway && !n.crossing)
+      .filter((n) => this.graph.onRunwayNamed(n.id, name) && !n.crossing)
       .map((n) => ({ n, s: this.alongRunway(rwy, n) }))
       .filter((e) => e.s > TOUCHDOWN_M && e.n.id !== rwy.lineupNode)
       .sort((p, q) => p.s - q.s);
     // A holding position with a departure waiting there (or anyone close) is not a way off.
     const free = (hold: string) => !this.someoneNear(this.graph.node(hold), 60, ac);
     const holds = (id: string) => this.graph.neighbors(id).filter((nb) => this.graph.node(nb.to).holdShort && free(nb.to));
+    // The published preferred exit for its aerodrome code, if it can make it.
+    const code = aerodromeCode(ac.type);
+    const pref = this.airport.procedures?.preferredExits?.[rwy.id]?.find((p) => p.codes.includes(code));
+    if (pref) {
+      for (const e of exits) {
+        const hd = holds(e.n.id).find((hn) => hn.to === pref.exit);
+        if (!hd) continue;
+        const kt = exitKt(e.n.id, hd.to);
+        if (e.s < needFor(kt)) break;
+        ac.exitHold = hd.to;
+        ac.exitKt = kt;
+        return e.n.id;
+      }
+    }
     // Prefer the stand's side; any side otherwise; the far end as the last resort.
     for (const sameSide of [true, false]) {
       for (const e of exits) {
@@ -984,8 +1076,11 @@ export class GroundSimulation {
         return e.n.id;
       }
     }
-    const last = (exits.length > 0 ? exits[exits.length - 1] : { n: this.graph.node(rwy.lineupNode) }).n.id;
-    ac.exitHold = this.graph.neighbors(last).find((nb) => this.graph.node(nb.to).holdShort)?.to ?? null;
+    // Last resort: the furthest exit with a holding position, even an occupied one.
+    const anyHold = (id: string) => this.graph.neighbors(id).find((nb) => this.graph.node(nb.to).holdShort)?.to;
+    const withHold = exits.filter((e) => anyHold(e.n.id) !== undefined);
+    const last = (withHold.length > 0 ? withHold[withHold.length - 1] : { n: this.graph.node(rwy.lineupNode) }).n.id;
+    ac.exitHold = anyHold(last) ?? null;
     return last;
   }
 
@@ -1043,12 +1138,13 @@ export class GroundSimulation {
     if (tick >= this.nextArrival) {
       const last = Math.max(0, ...this.state.aircraft.filter((a) => a.status === 'final').map((a) => a.runwayDist));
       const stand = this.freeStand();
-      if (stand && FINAL_SPAWN_M - last >= ARRIVAL_SPACING_M && !(this.switchPending && this.graph.multiRunway)) {
+      const spacing = (this.config().arrivalSpacingNm ?? ARRIVAL_SPACING_M / 1852) * 1852;
+      if (stand && FINAL_SPAWN_M - last >= spacing && !(this.switchPending && this.graph.multiRunway)) {
         const ac = this.newAircraft(true, stand.cargo, stand.id, tick);
         ac.status = 'final';
         ac.runwayDist = FINAL_SPAWN_M;
-        ac.runway = this.state.runway;
-        this.placeOnRunway(ac, this.runwayEnd(), -FINAL_SPAWN_M);
+        ac.runway = this.state.arrivalRunway;
+        this.placeOnRunway(ac, this.arrivalEnd(), -FINAL_SPAWN_M);
         ac.speed = performanceOf(ac).approachSpeed;
         this.state.aircraft.push(ac);
         this.events.push({ type: 'spawned', tick, callsign: ac.callsign, isArrival: true, stand: stand.id });
@@ -1132,14 +1228,21 @@ export class GroundSimulation {
     return TYPE_DATA[TYPE_DATA.length - 1];
   }
 
-  /** Runway end with the most headwind; keeps the current one until its tailwind is too strong. */
-  private bestRunway(wind: Wind, current: string | null): string {
-    const tail = (r: GroundRunwayEnd) => -wind.speed * Math.cos(((r.heading - wind.direction) * Math.PI) / 180);
+  /**
+   * Runway configuration with the least tailwind on its runways; keeps the current one until
+   * the tailwind on one of its runways is too strong. Ties go to the first listed.
+   */
+  private bestConfig(wind: Wind, current: string | null): RunwayConfig {
+    const tailOf = (id: string) => {
+      const r = this.runwayEnd(id);
+      return -wind.speed * Math.cos(((r.heading - wind.direction) * Math.PI) / 180);
+    };
+    const tail = (c: RunwayConfig) => Math.max(tailOf(c.arrival), tailOf(c.departure));
     if (current) {
-      const cur = this.airport.runways.find((r) => r.id === current);
-      if (cur && tail(cur) <= MAX_TAILWIND_KT) return current;
+      const cur = this.configs.find((c) => c.id === current);
+      if (cur && tail(cur) <= MAX_TAILWIND_KT) return cur;
     }
-    return [...this.airport.runways].sort((a, b) => tail(a) - tail(b))[0].id;
+    return [...this.configs].sort((a, b) => tail(a) - tail(b))[0];
   }
 
   private edgeLen(a: string, b: string): number {
@@ -1193,6 +1296,13 @@ export class GroundSimulation {
     }
     return names;
   }
+}
+
+/** The airport's runway configurations, or each runway end on its own in mixed mode. */
+export function runwayConfigsOf(airport: GroundAirport): RunwayConfig[] {
+  const listed = airport.procedures?.runwayConfigs;
+  if (listed && listed.length > 0) return listed;
+  return airport.runways.map((r) => ({ id: r.id, label: r.id, arrival: r.id, departure: r.id }));
 }
 
 /** Speed (kt) from which the aircraft can still stop / slow to `vEnd` within `dist` metres. */

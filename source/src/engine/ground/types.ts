@@ -85,6 +85,8 @@ export interface GroundAirport {
   centerX?: number;
   centerY?: number;
   runwayWidth: number; // m, drawn
+  /** Latitude and longitude of the origin of the ground metres, where the layout is geographic. */
+  geoRef?: { lat: number; lon: number };
   nodes: GNode[];
   edges: GEdge[];
   stands: Stand[];
@@ -99,6 +101,71 @@ export interface GroundAirport {
   runwayMarks?: RunwayDrawing[];
   /** Building outlines to draw (closed polygons, flat x, y in metres). */
   buildings?: { name?: string; pts: number[] }[];
+  /** Airport-specific operating rules (runway modes, declared distances, preferred exits). */
+  procedures?: GroundProcedures;
+}
+
+/**
+ * A runway configuration: which runway end takes arrivals and which takes departures.
+ * The same end for both is mixed mode on one runway; two ends of parallel runways is
+ * segregated mode. Without configurations, every runway end is its own mixed-mode one.
+ */
+export interface RunwayConfig {
+  id: string;
+  /** Shown to the player, e.g. "27 segregated". */
+  label?: string;
+  arrival: string;
+  departure: string;
+  /** Minimum spacing of arrivals on final, nm (default 6: room for a departure in between). */
+  arrivalSpacingNm?: number;
+}
+
+/** A published intersection (or full-length) departure point with its declared take-off run. */
+export interface DeclaredDeparture {
+  /** Holding position node. */
+  hold: string;
+  /** Take-off run available from it, m (AIP AD 2.13 or the TORA-from-taxiway table). */
+  tora: number;
+}
+
+/** A preferred runway exit for aircraft of some aerodrome reference code letters. */
+export interface PreferredExit {
+  /** Code letters this applies to, e.g. "ABC" or "DEF". */
+  codes: string;
+  /** Holding position node of the exit. */
+  exit: string;
+}
+
+/** A published ground hot spot. */
+export interface HotSpot {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  description: string;
+}
+
+/** A published standard taxi route, for reference and for the route helper. */
+export interface StandardTaxiRoute {
+  id: string;
+  from: string;
+  to: string;
+  via: string[];
+}
+
+export interface GroundProcedures {
+  /** Runway modes in order of preference (ties in tailwind go to the first). */
+  runwayConfigs?: RunwayConfig[];
+  /**
+   * Per runway end: the departure points that may be used, with declared TORA. When an end is
+   * listed, only these holding positions are departure points; otherwise any holding position
+   * with enough runway left is, measured on the map.
+   */
+  declaredDepartures?: Record<string, DeclaredDeparture[]>;
+  /** Per runway end: preferred exits by aerodrome code, tried first when the aircraft can make them. */
+  preferredExits?: Record<string, PreferredExit[]>;
+  hotSpots?: HotSpot[];
+  standardRoutes?: StandardTaxiRoute[];
 }
 
 export type GroundStatus =
@@ -196,7 +263,7 @@ export type GroundEvent =
   | { type: 'parked'; tick: number; callsign: string; stand: string; taxiSec: number }
   | { type: 'goAround'; tick: number; callsign: string; reason: string }
   | { type: 'conflict'; tick: number; a: string; b: string; distance: number }
-  | { type: 'runwayChanged'; tick: number; runway: string }
+  | { type: 'runwayChanged'; tick: number; runway: string; arrivalRunway: string; config: string }
   | { type: 'commandAccepted'; tick: number; callsign: string; message: string }
   | { type: 'commandRejected'; tick: number; callsign: string; message: string };
 
@@ -216,7 +283,12 @@ export interface GroundState {
   tick: number;
   time: number;
   wind: Wind;
-  runway: string; // runway end in use
+  /** Runway end in use for departures (the only one at a single-runway airport). */
+  runway: string;
+  /** Runway end in use for arrivals (the same as `runway` in mixed mode). */
+  arrivalRunway: string;
+  /** Runway configuration in use (its id). */
+  runwayConfig: string;
   aircraft: GroundAircraft[];
   stats: GroundStats;
 }

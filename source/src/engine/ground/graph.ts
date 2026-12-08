@@ -32,9 +32,9 @@ export class TaxiGraph {
   private readonly adj = new Map<string, Neighbor[]>();
   private readonly standIds: Set<string>;
   private readonly edgesIn: readonly GEdge[];
-  /** More than one runway: the one in use is a runway, the others are taxiways. */
+  /** More than one runway: those in use are runways, the others are taxiways. */
   readonly multiRunway: boolean;
-  private active: string | null = null;
+  private active: string[] = [];
   /** Edges as they are now (a runway not in use is a taxiway). */
   edges: GEdge[] = [];
 
@@ -49,20 +49,40 @@ export class TaxiGraph {
     this.build();
   }
 
-  /** Make `name` ("09/27") the runway in use: its nodes are runway, the others taxiway. */
+  /** Make `name` ("09/27") the only runway in use. */
   setRunway(name: string | undefined): void {
-    if (!this.multiRunway || !name || name === this.active) return;
-    this.active = name;
+    this.setRunways(name ? [name] : []);
+  }
+
+  /**
+   * Make these physical runways ("09L/27R", "09R/27L") the ones in use: their nodes are runway
+   * and their holding positions are live; any other runway is a taxiway.
+   */
+  setRunways(names: readonly string[]): void {
+    const want = [...new Set(names.filter(Boolean))].sort();
+    if (!this.multiRunway || want.length === 0 || want.join('|') === this.active.join('|')) return;
+    this.active = want;
     for (const n of this.nodes.values()) {
-      if (n.rwys) n.onRunway = n.rwys.includes(name);
-      if (n.holdFor !== undefined) n.holdShort = n.holdFor === name;
+      if (n.rwys) n.onRunway = n.rwys.some((r) => want.includes(r));
+      if (n.holdFor !== undefined) n.holdShort = want.includes(n.holdFor);
     }
     this.build();
   }
 
+  /** Physical runways in use (empty at a single-runway airport, where every runway node is live). */
+  activeRunways(): readonly string[] {
+    return this.active;
+  }
+
+  /** Is node `id` on runway `name` and live? Nodes without runway names belong to the only runway. */
+  onRunwayNamed(id: string, name: string): boolean {
+    const n = this.node(id);
+    return n.onRunway === true && (!n.rwys || n.rwys.includes(name));
+  }
+
   private build(): void {
     for (const list of this.adj.values()) list.length = 0;
-    this.edges = this.edgesIn.map((e) => (e.kind === 'runway' && e.rwy && this.active && e.rwy !== this.active ? { ...e, kind: 'taxiway' as const } : e));
+    this.edges = this.edgesIn.map((e) => (e.kind === 'runway' && e.rwy && this.active.length > 0 && !this.active.includes(e.rwy) ? { ...e, kind: 'taxiway' as const } : e));
     for (const e of this.edges) {
       const a = this.nodes.get(e.a);
       const b = this.nodes.get(e.b);

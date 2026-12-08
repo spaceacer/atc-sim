@@ -179,6 +179,8 @@ export interface Airport {
   city: string;
   elevation: number; // feet MSL
   boundary: Boundary;
+  /** Reference point (lat/lon) the map's nm are measured from, where the map is geographic. */
+  ref?: { lat: number; lon: number };
   runways: RunwayEnd[];
   fixes: Fix[]; // includes exit fixes (kind 'exit') on the boundary
   displayRunwayWidth: number; // nm, drawn enlarged like ATC-SIM

@@ -151,3 +151,19 @@ export interface AircraftTypeInfo {
 
 /** Every type, for the spawner (an airport's fleet weights pick among them). */
 export const AIRCRAFT_TYPES: readonly AircraftTypeInfo[] = TYPE_DATA.map((d) => ({ type: d.type, category: d.category }));
+
+/**
+ * ICAO aerodrome reference code letter (by wingspan, Annex 14 table 1-1), for airport rules
+ * such as preferred runway exits. Wingspans from the manufacturers' airport planning documents:
+ * ATR 72 27.1 m, Dash 8-400 28.4 m, CRJ900 24.9 m, E175 26.0 m, A320/A321 family 35.8 m,
+ * 737-800/900 35.8 m (code C, 24-36 m); A330-300 60.3 m, A350-900 64.8 m, 787 60.1 m,
+ * 777-300ER 64.8 m (code E, 52-65 m).
+ */
+const AERODROME_CODE: Record<string, string> = {
+  AT76: 'C', DH8D: 'C', CRJ9: 'C', E75L: 'C', A320: 'C', A20N: 'C', A321: 'C', A21N: 'C', B738: 'C', B739: 'C',
+  A333: 'E', A359: 'E', B788: 'E', B789: 'E', B77W: 'E',
+};
+
+export function aerodromeCode(type: string): string {
+  return AERODROME_CODE[type] ?? 'C';
+}
