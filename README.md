@@ -6,7 +6,7 @@ A browser-based air traffic control game. Vector arrivals onto the runway, seque
 
 No install, no account. It runs entirely in your browser, and works on desktop (a keyboard is recommended).
 
-**Version 0.20.0**
+**Version 0.21.0**
 
 ## Getting started
 
@@ -37,9 +37,9 @@ Click an aircraft (its blip, label or strip), then use the buttons over the scop
 | `C PUNE` | Fly direct to a fix |
 | `S 210` | Speed 210 kt |
 | `L 27` | Cleared to land runway 27 |
-| `W` / `T` | Line up and wait / cleared for takeoff |
-| `H` | Hold |
-| `A` | Go around |
+| `W` / `T` / `TI` | Line up and wait / cleared for takeoff / immediate takeoff |
+| `H` / `H N4` | Hold / departure to intersection holding point N4 |
+| `A` | Go around, cancel a line-up or abort a takeoff |
 
 Commands can be chained on one line, e.g. `IGO451 C PUNE C 11 T`.
 Ground mode uses `PUSH E`, `TAXI A5`, `HOLD`, `CONT` and `CROSS`.

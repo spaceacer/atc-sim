@@ -16,6 +16,7 @@ import { applyTheme } from './theme.js';
 import { initAnalytics, minutesBucket, scoreBucket, track } from './analytics.js';
 import { RunwayInset, type InsetOptions } from './runwayInset.js';
 import { DevPanel } from './devPanel.js';
+import { SpeedBar } from './speedBar.js';
 import {
   beep,
   buildSettingsDialog,
@@ -63,11 +64,18 @@ document.title = `ATC Simulator ${VERSION}`;
 const windArrow = $('wind-arrow') as unknown as SVGGElement;
 const windText = $('wind-text');
 const inUseEl = $('runways-in-use');
-const speedSlider = $<HTMLInputElement>('speed');
-const speedOut = $('speed-out');
 const scoreEl = $('score');
-/** Slider stops: pause, 1x ... 16x, then as fast as the computer allows. */
-const SPEEDS: readonly (number | 'max')[] = [0, 1, 2, 4, 8, 16, 'max'];
+/** Pause on the left, 1x to 8x on the slider, 16x on its own button (the developer panel has more). */
+const speedBar = new SpeedBar($('speed-bar'), {
+  id: 'speed',
+  steps: [1, 2, 4, 8],
+  fast: 16,
+  onChange: (v) => {
+    speed = v;
+    accumulator = 0;
+  },
+  refocus: () => input.focus(),
+});
 
 buildDialTicks();
 
@@ -302,16 +310,37 @@ function quickCommands(ac: Aircraft, inUse: readonly string[]): { label: string;
     // Assigned runway first if it is in use, then the other runways in use.
     const order = [...inUse].sort((a, b) => Number(b === ac.runway) - Number(a === ac.runway));
     for (const r of order) {
-      out.push({ label: `Line up ${r}`, text: `W ${r}` }, { label: `Take off ${r}`, text: `T ${r}` });
-      // Intersections with enough runway left for this type.
-      const end = findRunway(sim.scenario.airport, r);
-      for (const i of end?.intersections ?? []) {
-        if (i.remainingM >= takeoffRunNeeded(ac)) out.push({ label: `Take off ${r} at ${i.name}`, text: `T ${r} ${i.name}` });
+      if (r !== ac.runway) {
+        // Other runways in use: just the takeoff, to keep the row short (W 32 and TI 32 still work).
+        out.push({ label: `Take off ${r}`, text: `T ${r}` });
+        continue;
+      }
+      const at = ac.fromIntersection ? ` at ${ac.fromIntersection}` : '';
+      out.push(
+        { label: `Line up ${r}${at}`, text: `W ${r}` },
+        { label: `Take off ${r}${at}`, text: `T ${r}` },
+        { label: `Immediate ${r}${at}`, text: `TI ${r}` },
+      );
+    }
+    // Holding points on its runway: an intersection with enough runway left, or back to full length.
+    const end = ac.runway && inUse.includes(ac.runway) ? findRunway(sim.scenario.airport, ac.runway) : undefined;
+    if (end) {
+      if (ac.fromIntersection) out.push({ label: `Full length ${end.id}`, text: `H ${end.id}` });
+      for (const i of end.intersections ?? []) {
+        if (i.name !== ac.fromIntersection && i.remainingM >= takeoffRunNeeded(ac)) {
+          out.push({ label: `Hold at ${i.name} (${Math.round(i.remainingM).toLocaleString('en-US')} m)`, text: `H ${end.id} ${i.name}` });
+        }
       }
     }
   } else if (ac.status === 'lineup' && !ac.aborting) {
-    if (!ac.takeoffCleared) out.push({ label: `Take off ${ac.runway}${ac.fromIntersection ? ` at ${ac.fromIntersection}` : ''}`, text: 'T' });
-    else out.push({ label: 'Abort takeoff', text: 'A' });
+    const at = ac.fromIntersection ? ` at ${ac.fromIntersection}` : '';
+    if (!ac.takeoffCleared) {
+      out.push(
+        { label: `Take off ${ac.runway}${at}`, text: 'T' },
+        { label: `Immediate ${ac.runway}${at}`, text: 'TI' },
+        { label: ac.groundSec > 0 ? 'Cancel line-up' : 'Cancel line-up, vacate', text: 'A' },
+      );
+    } else out.push({ label: 'Abort takeoff', text: 'A' });
   } else if (ac.status === 'rolling' && !ac.aborting) {
     // Offered for the whole roll: above V1 the pilot refuses, and says so.
     out.push({ label: 'Abort takeoff', text: 'A' });
@@ -402,8 +431,10 @@ function handleEvents(events: SimEvent[]): void {
       case 'takeoffAborted':
         log(e.rolling ? `${e.callsign} rejecting takeoff, runway ${e.runway}` : `${e.callsign} takeoff clearance cancelled, holding on runway ${e.runway}`, 'warn');
         break;
+      case 'lineUpCancelled': // the clearance message already says it
+        break;
       case 'vacated':
-        log(`${e.callsign} vacated, holding short ${e.runway}`);
+        log(`${e.callsign} vacated${e.exit ? ` via ${e.exit}` : ''}, holding short ${e.runway}`);
         break;
       case 'runwayReassigned':
         log(`${e.callsign}: runway ${e.from} closed, now holding short ${e.to}`, 'warn');
@@ -489,7 +520,7 @@ function handleEvents(events: SimEvent[]): void {
 function pauseFor(why: string): void {
   if (speed === 0) return;
   setSpeed(0);
-  log(`Paused: ${why}. Press a speed button to continue.`, 'warn');
+  log(`Paused: ${why}. Press Play to continue.`, 'warn');
 }
 
 function dropSelectionIfGone(): void {
@@ -650,8 +681,7 @@ function ensureGroundApp(): GroundApp {
     rate: $('g-rate'),
     wind: $('g-wind'),
     runway: $('g-runway'),
-    speed: $<HTMLInputElement>('g-speed'),
-    speedOut: $('g-speed-out'),
+    speedBar: $('g-speed-bar'),
     score: $('g-score'),
     scoreBox: $('g-score-box'),
     stats: $('g-stats'),
@@ -764,12 +794,7 @@ window.addEventListener('popstate', () => {
 function setSpeed(value: number | 'max'): void {
   speed = value;
   accumulator = 0;
-  speedSlider.value = String(Math.max(0, SPEEDS.indexOf(value)));
-  speedOut.textContent = speedLabel(value);
-}
-
-function speedLabel(v: number | 'max'): string {
-  return v === 0 ? 'Paused' : v === 'max' ? 'Max' : `${v}×`;
+  speedBar.set(value);
 }
 
 pathBtn.addEventListener('click', () => {
@@ -779,8 +804,6 @@ pathBtn.addEventListener('click', () => {
   input.focus();
 });
 
-speedSlider.addEventListener('input', () => setSpeed(SPEEDS[Number(speedSlider.value)] ?? 1));
-speedSlider.addEventListener('change', () => input.focus());
 
 /** Pulse on the score button: green when points are won, red after a penalty. */
 function flashScore(box: HTMLElement, kind: 'good' | 'bad'): void {

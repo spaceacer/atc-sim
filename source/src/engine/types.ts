@@ -83,7 +83,10 @@ export interface Aircraft {
   lastCrossTrack: number | null; // nm, used to detect centreline crossing
   /** Lateral guidance is held (runway heading) until this altitude. 0 = no restriction. */
   turnAltitude: number;
-  /** Departure lined up or rolling from a mid-runway intersection (null = full length). */
+  /**
+   * Departure holding short at, lined up at or rolling from a mid-runway intersection (null = full length).
+   * Set while waiting with H N4, or with W/T ... N4.
+   */
   fromIntersection: string | null;
   /** Seconds left in a timed runway phase: lining up, or vacating after a cancelled line-up or rejected takeoff. */
   groundSec: number;
@@ -91,6 +94,8 @@ export interface Aircraft {
   takeoffCleared: boolean;
   /** Rejecting the takeoff (braking) or vacating the runway; back to holding short when done. */
   aborting: boolean;
+  /** Vacating the runway by taxiing to this exit (a cancelled line-up or a stopped rejected takeoff). */
+  vacate?: { name: string; alongNm: number };
 
   // Departures
   exitFix: string | null;
@@ -244,7 +249,9 @@ export type Command =
   | { type: 'intercept'; callsign: string; runway: string }
   | { type: 'direct'; callsign: string; fixes: string[] }
   | { type: 'lineUp'; callsign: string; runway?: string; intersection?: string }
-  | { type: 'takeoff'; callsign: string; runway?: string; intersection?: string }
+  | { type: 'takeoff'; callsign: string; runway?: string; intersection?: string; immediate?: boolean }
+  /** A waiting departure: hold short of the runway at an intersection (or full length without one). */
+  | { type: 'holdShort'; callsign: string; runway?: string; intersection?: string }
   | { type: 'hold'; callsign: string; fix?: string; turn?: 'L' | 'R' }
   | { type: 'goAround'; callsign: string }
   // Session controls, not ATC instructions: logged for replay, not counted as commands issued.
@@ -290,7 +297,8 @@ export type SimEvent =
   | { type: 'tookOff'; tick: number; callsign: string; runway: string }
   | { type: 'linedUp'; tick: number; callsign: string; runway: string }
   | { type: 'takeoffAborted'; tick: number; callsign: string; runway: string; rolling: boolean }
-  | { type: 'vacated'; tick: number; callsign: string; runway: string }
+  | { type: 'lineUpCancelled'; tick: number; callsign: string; runway: string; exit?: string }
+  | { type: 'vacated'; tick: number; callsign: string; runway: string; exit?: string }
   | { type: 'runwayReassigned'; tick: number; callsign: string; from: string; to: string }
   | { type: 'touchdown'; tick: number; callsign: string; runway: string; exit?: string }
   | { type: 'landed'; tick: number; callsign: string; runway: string; exit?: string; speedKt?: number }

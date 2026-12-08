@@ -9,6 +9,53 @@ While the major version is 0, a minor release may also change behaviour that
 saved sessions or trained agents rely on; such changes are listed under
 **Changed**.
 
+## 0.21.0 - 2026-12-08
+
+### Added
+- **Immediate takeoff (`TI`).** The crew lines up and rolls without delay:
+  about 3 s from the holding point instead of 6 for a rolling start (or the rest
+  of a line-up already started is cut to 3 s). `TI 27 N4` works like `T 27 N4`.
+  Tunable in developer mode. Quick button "Immediate".
+- **Cancelling a line-up (`A`).** Part way through lining up, the aircraft backs
+  off to its holding point in the time it spent lining up. Once lined up it
+  cannot turn back, so it taxis ahead at 15 kt to the nearest exit or taxiway
+  (the runway's exits and intersections), occupying the runway until it turns off,
+  and taxis back to the full-length holding point. With a takeoff clearance, the
+  first `A` withdraws the clearance and a second one cancels the line-up. New
+  `lineUpCancelled` event; `vacated` names the exit.
+- **Intersection holding points (`H N4`).** A departure holding short can be
+  sent to an intersection with enough runway left for its type (`H N4` or
+  `H 27 N4`; `H 27` goes back to full length); `W` and `T` then use it. Strips
+  and the runway view show it (the runway view draws it beside the runway at
+  the intersection). Quick buttons "Hold at N4 (2,600 m)" and "Full length".
+- **Multiple line-ups on one runway.** A departure can line up 600 m or more
+  behind, or ahead of, another one lined up and waiting on the same runway
+  (never ahead of one cleared to roll), and a departure lined up and waiting
+  behind does not stop a takeoff from further down. So a small aircraft at an
+  intersection can go first while a heavy lines up at the threshold behind it;
+  the heavy needs no wake wait behind the lighter aircraft.
+
+### Changed
+- **Speed bar:** a Pause/Play button on the left (Play resumes the last speed),
+  a slider for 1x, 2x, 4x and 8x with ruler labels under it in place of the
+  number at the side, and 16x on its own button on the right, so sliding to 8x
+  never overshoots to 16x. Press 16x again to go back to the slider speed. The
+  old "Max" stop is only in the developer panel now. The ground mode gets the
+  same bar (1x-8x, no 16x button).
+- A rejected takeoff, once stopped, vacates at the nearest exit ahead instead of
+  taking a fixed 40 s (still 40 s where there is no exit ahead, e.g. the
+  practice field). `vacateSec` now only covers that case.
+- `A` on a departure lined up and not cleared for takeoff used to be refused
+  ("nothing to abort"); it now cancels the line-up.
+- Departure strips use short states so they fit the line: `Hold N6`, `LU 6s`,
+  `LUAW 27`, `T/O 27`, `Roll 27`, `RTO 27` (rejected takeoff), `Vac N4`.
+- New command type `holdShort` and `takeoff.immediate` in the engine API; the AI
+  action space is unchanged.
+
+### Fixed
+- Intersection clearances read "via at N4" and "from at N4"; now "via N4" and
+  "from N4".
+
 ## 0.20.0 - 2026-12-08
 
 ### Added

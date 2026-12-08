@@ -64,7 +64,7 @@ test('line up and wait takes time; a takeoff clearance while lining up rolls onc
   assert.ok(!events.includes('linedUp'), 'cleared for takeoff: no stop once lined up');
 });
 
-test('A rejects a takeoff below V1 and refuses above it; a line-up cannot be cancelled', () => {
+test('A rejects a takeoff below V1 and refuses above it; A while lining up cancels the line-up', () => {
   const sim = emptySim();
   const ac = departure(sim);
   sim.command({ type: 'takeoff', callsign: 'DEP1' });
@@ -76,7 +76,7 @@ test('A rejects a takeoff below V1 and refuses above it; a line-up cannot be can
   assert.equal(ac.status, 'lineup', 'stopped on the runway, vacating');
   assert.ok(ac.aborting);
   assert.match(sim.command({ type: 'takeoff', callsign: 'DEP1' }).message, /vacating/);
-  const events = runUntil(sim, 60, () => ac.status === 'waiting');
+  const events = runUntil(sim, 240, () => ac.status === 'waiting');
   assert.ok(events.includes('vacated'));
   assert.equal(ac.status, 'waiting', 'back at the holding point');
 
@@ -90,17 +90,23 @@ test('A rejects a takeoff below V1 and refuses above it; a line-up cannot be can
   runUntil(sim, 30, () => ac.status === 'airborne');
   assert.equal(ac.status, 'airborne');
 
-  // Lining up or lined up, not cleared: nothing to abort, and the aircraft stays put.
+  // Lining up, not cleared: A cancels the line-up and it backs off to the holding point.
+  const sim3 = emptySim();
+  const ac3 = departure(sim3);
+  sim3.command({ type: 'lineUp', callsign: 'DEP1' });
+  sim3.run(ticks(4, sim3));
+  const cancel = sim3.command({ type: 'goAround', callsign: 'DEP1' });
+  assert.equal(cancel.ok, true, cancel.message);
+  assert.match(cancel.message, /cancel line-up, hold short runway 27/);
+  assert.ok(ac3.aborting);
+  assert.equal(ac3.groundSec, 4, 'backs off in the time it spent lining up');
+  runUntil(sim3, 10, () => ac3.status === 'waiting');
+  assert.equal(ac3.status, 'waiting');
+
+  // Cleared while lining up, then A: the clearance is withdrawn and it stays lined up.
   const sim2 = emptySim();
   const ac2 = departure(sim2);
   sim2.command({ type: 'lineUp', callsign: 'DEP1' });
-  const none = sim2.command({ type: 'goAround', callsign: 'DEP1' });
-  assert.equal(none.ok, false);
-  assert.match(none.message, /not cleared for takeoff/);
-  assert.equal(ac2.status, 'lineup');
-  assert.ok(!ac2.aborting);
-
-  // Cleared while lining up, then A: the clearance is withdrawn and it stays lined up.
   sim2.command({ type: 'takeoff', callsign: 'DEP1' });
   assert.match(sim2.command({ type: 'goAround', callsign: 'DEP1' }).message, /clearance cancelled/);
   runUntil(sim2, 60, () => ac2.groundSec === 0);
