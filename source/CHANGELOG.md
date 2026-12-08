@@ -9,6 +9,19 @@ While the major version is 0, a minor release may also change behaviour that
 saved sessions or trained agents rely on; such changes are listed under
 **Changed**.
 
+## 0.21.2 - 2026-12-08
+
+### Fixed
+- **One direction per runway.** Both ends of a strip (09 and 27) were in use at
+  once whenever neither had more than 5 kt of tailwind, so light winds opened
+  both. Now each runway is used in one direction: the end with more headwind,
+  or in calm or a pure crosswind the airport's preferred end (Mumbai 27 and 32,
+  Bengaluru 27L and 27R). The direction in use is kept until its tailwind
+  exceeds 2 kt (developer mode: "Runway turns round above tailwind"), so small
+  wind shifts do not turn the runway round. Developer mode's "Use both ends of
+  a runway" brings back the old rule. Crossing runways are still chosen per
+  runway, so Mumbai can still have 27 and 32 in use together.
+
 ## 0.21.1 - 2026-12-08
 
 ### Fixed

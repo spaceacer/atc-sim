@@ -16,6 +16,8 @@ function mumbai(): Simulation {
     airport: VABB,
     traffic: { arrivals: NONE, departures: NONE },
     weather: { initialWind: { direction: 270, speed: 0 }, variable: false },
+    // Every runway end in use, to test the runway rules in any combination.
+    options: { dev: { bothDirections: true } },
   };
   return new Simulation(scenario);
 }

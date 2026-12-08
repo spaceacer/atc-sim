@@ -6,7 +6,7 @@ Two modes: **Approach radar** (vector, sequence and clear arrivals and
 departures) and **Ground** (push back, taxi and hold aircraft at Mumbai or on a practice
 airport while the tower and the airborne traffic run automatically).
 
-**Version 0.21.1.** The project follows Semantic Versioning (`MAJOR.MINOR.PATCH`);
+**Version 0.21.2.** The project follows Semantic Versioning (`MAJOR.MINOR.PATCH`);
 what changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 In the approach mode, arrivals enter from any edge of a rectangular airspace at
@@ -23,7 +23,7 @@ Maps: **Mumbai CSMIA (VABB)** with its real crossing runways 09/27 and 14/32,
 ## Play
 
 **No install:** play at <https://spaceacer.github.io/atc-sim/>, or double-click
-`ATC-Sim-0.21.1.html` (everything is inside that one file).
+`ATC-Sim-0.21.2.html` (everything is inside that one file).
 
 The game opens on the **main menu**: pick the airport, the position
 (**Approach radar** or **Ground**, where the airport offers it) and the
@@ -144,7 +144,11 @@ runway heading until 500 ft.
   the AIP TORA charts (AD 2 VABB) are added.
 - **Wind:** a runway end with more than 5 kt of tailwind closes to landings
   and takeoffs, and reopens only once the tailwind is 3 kt or less (so gusts
-  do not flip runways back and forth). The dial shows where the wind comes from; the scope draws
+  do not flip runways back and forth). Each runway is used in one direction
+  only: the end with more headwind, or in calm or a pure crosswind the
+  airport's preferred end (27 at Mumbai). A runway in use keeps its direction
+  until it has more than 2 kt of tailwind, then turns round. Developer mode can
+  use both ends again. The dial shows where the wind comes from; the scope draws
   centrelines only for runways in use.
 - **Departures:** wait holding short until you line them up (`W`) or clear
   them for takeoff (`T`). If the wind closes their runway the strip says so;
@@ -343,7 +347,7 @@ every command with its tick. **Load saved session or scenario** (main menu) repl
 to the saved moment (paused), reproducing the exact state. A scenario file is the same
 format with no commands; examples are in `scenarios/`. Files record the simulator version that saved them
 (`appVersion`). Saving does not work inside the hosted claude.ai
-page (downloads are blocked there); use `ATC-Sim-0.21.1.html` or `npm run dev`.
+page (downloads are blocked there); use `ATC-Sim-0.21.2.html` or `npm run dev`.
 
 ## Python and AI training
 
