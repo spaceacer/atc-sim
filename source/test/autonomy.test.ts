@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Simulation, DT, replay, stateHash, DEFAULT_TUNING } from '../src/engine/index.js';
 import { findMap, findTraffic, makeScenario } from '../src/data/scenarios.js';
-import { AutonomousController, CONTROL_SEC, ARRIVAL_CAP } from '../src/autonomy/controller.js';
+import { AutonomousController, AUTO_FIELDS, CONTROL_SEC, ARRIVAL_CAP, DEFAULT_PARAMS } from '../src/autonomy/controller.js';
 
 const EVERY = Math.round(CONTROL_SEC / DT);
 
@@ -83,4 +83,49 @@ test('taking over an aircraft: the controller sends it nothing more', () => {
     sim.drainEvents();
   }
   assert.equal(taken.length, 1);
+});
+
+test('holding stack is off to the side of final, never on the extended centreline', () => {
+  const map = findMap('vabb');
+  const sim = new Simulation(makeScenario(2, 'vabb', findTraffic('busy').profile));
+  const ctl = new AutonomousController();
+  let holding = 0;
+  let wide = 0;
+  for (let t = 0; t < Math.round(2400 / DT); t++) {
+    if (t % EVERY === 0) {
+      for (const p of ctl.update(sim.getState(), map.airport)) sim.command(p.command);
+      const rwy = map.airport.runways.find((r) => r.id === ctl.getStatus().runway);
+      if (rwy) {
+        for (const a of sim.getState().aircraft) {
+          if (!a.isArrival || a.lateralMode !== 'hold') continue;
+          const rad = (rwy.heading * Math.PI) / 180;
+          const dx = Math.sin(rad);
+          const dy = Math.cos(rad);
+          const rx = a.x - rwy.thresholdX;
+          const ry = a.y - rwy.thresholdY;
+          holding++;
+          if (Math.abs(rx * dy - ry * dx) > 3) wide++;
+        }
+      }
+    }
+    sim.step();
+    sim.drainEvents();
+  }
+  assert.ok(holding > 0, 'nobody held in 40 minutes of busy traffic');
+  // The pattern is centred 5 nm to the side; about half the time or more it is well clear of the centreline.
+  assert.ok(wide / holding >= 0.5, `only ${Math.round((100 * wide) / holding)}% of holding samples were more than 3 nm off the centreline`);
+});
+
+test('settings: defaults sit inside the allowed ranges, and a new flow-control limit is sent', () => {
+  for (const f of AUTO_FIELDS) {
+    assert.ok(DEFAULT_PARAMS[f.key] >= f.min && DEFAULT_PARAMS[f.key] <= f.max, `${f.key} default out of range`);
+  }
+  const map = findMap('xdem');
+  const sim = new Simulation(makeScenario(1, 'xdem', findTraffic('normal').profile));
+  const ctl = new AutonomousController();
+  for (const p of ctl.update(sim.getState(), map.airport)) sim.command(p.command);
+  assert.equal(sim.getTuning().arrivalCap, ARRIVAL_CAP);
+  ctl.setParams({ arrivalCap: 5 });
+  for (const p of ctl.update(sim.getState(), map.airport)) sim.command(p.command);
+  assert.equal(sim.getTuning().arrivalCap, 5);
 });

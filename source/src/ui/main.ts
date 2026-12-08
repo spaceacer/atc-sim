@@ -16,7 +16,7 @@ import { applyTheme } from './theme.js';
 import { initAnalytics, minutesBucket, scoreBucket, track } from './analytics.js';
 import { RunwayInset, type InsetOptions } from './runwayInset.js';
 import { DevPanel } from './devPanel.js';
-import { AutonomousController, CONTROL_SEC } from '../autonomy/controller.js';
+import { AutonomousController, CONTROL_SEC, DEFAULT_PARAMS, AUTO_FIELDS, type AutoParams } from '../autonomy/controller.js';
 import { SpeedBar } from './speedBar.js';
 import {
   beep,
@@ -99,6 +99,26 @@ const inset = new RunwayInset(canvas.parentElement as HTMLElement, map.airport, 
     if (!o.visible) log('Runway view hidden. Settings > Runway view brings it back.');
   },
 });
+// Autonomous controller settings, kept in the browser. Only values inside the allowed range are used.
+const AUTO_PARAMS_KEY = 'atc-sim.autoParams';
+let autoParams: Partial<AutoParams> = {};
+try {
+  const raw = JSON.parse(localStorage.getItem(AUTO_PARAMS_KEY) ?? '{}') as Record<string, unknown>;
+  for (const f of AUTO_FIELDS) {
+    const v = raw[f.key];
+    if (typeof v === 'number' && Number.isFinite(v) && v >= f.min && v <= f.max) autoParams[f.key] = v;
+  }
+} catch {
+  autoParams = {};
+}
+const saveAutoParams = (): void => {
+  try {
+    localStorage.setItem(AUTO_PARAMS_KEY, JSON.stringify(autoParams));
+  } catch {
+    /* private mode: the settings last for this page only */
+  }
+};
+
 /** Developer mode: a click on the scope goes here instead of selecting. */
 let pickCb: ((p: { x: number; y: number }) => void) | null = null;
 const devPanel = new DevPanel({
@@ -110,6 +130,19 @@ const devPanel = new DevPanel({
     lastPanelUpdate = 0;
   },
   setSpeed: (x) => setSpeed(x),
+  auto: {
+    params: () => ({ ...DEFAULT_PARAMS, ...autoParams }),
+    set: (p) => {
+      autoParams = { ...autoParams, ...p };
+      saveAutoParams();
+      autoCtl?.setParams(p);
+    },
+    reset: () => {
+      autoParams = {};
+      saveAutoParams();
+      autoCtl?.setParams(DEFAULT_PARAMS);
+    },
+  },
   armPick: (cb) => {
     pickCb = cb;
     canvas.classList.toggle('picking', cb !== null);
@@ -131,7 +164,7 @@ function setAuto(on: boolean): void {
   autoBtn.setAttribute('aria-pressed', String(on));
   $('score-box').title = on ? 'Score (autonomous play)' : '';
   if (on) {
-    autoCtl = new AutonomousController();
+    autoCtl = new AutonomousController(autoParams);
     log('Autonomous controller on: it now handles arrivals and departures. Send a command to an aircraft to take it over; "AUTO <callsign>" hands it back.', 'ok');
   } else {
     autoCtl = null;
