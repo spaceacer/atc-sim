@@ -187,3 +187,46 @@ Still open: a real taxi time in the approach mode (it would make the
 intersection choice matter more); LUAW limits at night; conditional clearances
 ("behind the landing A320, line up and wait behind").
 
+
+# Round 7 (8 Dec 2026). Done in 0.22.0.
+
+Request: use real-world navigation data instead of generic or fictional
+waypoints wherever possible, India first, designed to scale to other
+countries; en-route fixes, terminal waypoints, RNAV fixes, airways, navaids,
+reporting points and procedure fixes; authoritative sources, verified,
+de-duplicated, with source and currency kept; generated points kept apart.
+
+Research:
+- Authority: the AIP India eAIP (AAI AIM India). Current edition AIRAC AMDT
+  11-26, effective 26 Nov 2026. ENR 4.1 (navaids) and ENR 4.4 (five-letter
+  significant points with their ATS routes) are HTML tables and were read
+  region by region. Direct downloads of aim-india.aai.aero are blocked from
+  the build machine, and the reader would not copy whole tables, so rows were
+  extracted by area in several overlapping passes and merged; single passes
+  missed rows, the union is the dataset, and every pass agreed on coordinates.
+- Independent check: OurAirports navaids.csv (community, not authoritative).
+  Nine stations agree within 0.2 nm; AAU, SG and TTP differ by 0.7-1.5 nm and
+  KL is another station there. The AIP is kept.
+- Not available in machine-readable form: SID/STAR charts (AD 2.24, PDF behind
+  a script page) and the ordered route tables (ENR 3.x pages would not load).
+  So airways are carried as route membership per point (unordered), and gates
+  come from the en-route network instead of SIDs and STARs.
+- Very few published points lie inside the 64 x 42 nm airspaces: at Mumbai
+  BBB, NMB and DOGAP (MUBKU is 0.5 nm from the edge); at Bengaluru BIA, BBG and
+  UGRIX (on BBG). Terminal waypoints are in the SID/STAR charts.
+
+Decisions:
+- Country datasets with sources and coverage boxes; airports take their
+  points by geography (no airport-specific lists); procedures, when added,
+  drive the gates.
+- Exit and entry gates are named after the real fix they lead to, placed where
+  the track to it crosses the boundary (position generated, marked as such).
+- Town reference points stay, marked generated and drawn differently; purely
+  invented points (OSKAR, TULIP, the old exit fixes) are removed.
+
+Still open: transcribe the VABB and VOBL SIDs and STARs (attach the AD 2.24
+charts, or an ARINC 424 source with a licence); ordered airways from ENR 3
+(draw them on the scope); reporting-point status (compulsory or on request,
+from ENR 3 / ENR 4.4 symbols); datasets for other countries when their
+airports are added; let arrivals fly their STAR on their own once procedures
+exist.

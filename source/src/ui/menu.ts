@@ -3,7 +3,7 @@
 // the airport, and starts or loads a session. Airport, mode and these choices
 // are fixed for the session; changing them means returning here.
 
-import { Simulation } from '../engine/index.js';
+import { Simulation, type Airport } from '../engine/index.js';
 import { GroundSimulation } from '../engine/ground/simulation.js';
 import { MAPS, findMap, makeScenario, type MapInfo, type Mode } from '../data/scenarios.js';
 import { groundAirportFor } from '../data/ground/index.js';
@@ -479,8 +479,19 @@ export class Menu {
       ? this.map.id === 'vabb'
         ? `Runways 09/27 and 14/32 (one in use) · T1 and T2 aprons, C, G, K, R, S, J · ${groundAirportFor(this.map.id).stands.length} stands`
         : 'Runway 09/27 · 3,500 m · Stands S1-S8, cargo C1-C4'
-      : `Runways ${[...pairs].join(', ')} · Elevation ${a.elevation} ft · ${a.fixes.filter((f) => f.kind !== 'exit').length} fixes`;
+      : `Runways ${[...pairs].join(', ')} · Elevation ${a.elevation} ft · ${navSummary(a)}`;
   }
+}
+
+/** "3 real fixes, 5 reference points, 8 gates · AIP India" (the publication names come from the map's navigation sources). */
+function navSummary(a: Airport): string {
+  const shown = a.fixes.filter((f) => !f.sameAs);
+  const real = shown.filter((f) => f.kind !== 'exit' && f.source === 'real').length;
+  const generated = shown.filter((f) => f.kind !== 'exit' && f.source !== 'real').length;
+  const gates = shown.filter((f) => f.kind === 'exit').length;
+  if (!a.navDataSources?.length) return `${generated} fixes`;
+  const pubs = [...new Set(a.navDataSources.map((s) => s.split(',')[0]))].join(', ');
+  return `${real} real fixes, ${generated} reference points, ${gates} gates · ${pubs}`;
 }
 
 function readSaved(): { map?: string; mode?: string; traffic?: string } {

@@ -4,14 +4,17 @@
 // airportguide.com (runway ends, ARP 19.0887 N 72.8679 E, elevation 39 ft).
 // Displaced thresholds are ignored; runway ends are used as thresholds.
 //
-// Fixes are NOT real navigation data yet. Interior fixes sit over real
-// places (Vasai, Kalyan, Panvel, Uran, Colaba...) so the scope reads like
-// Mumbai; sea fixes and exit fixes are invented placeholders until real
-// SID/STAR data arrives in a later milestone.
+// Navigation data is real where it exists (src/data/nav/): the VORs and
+// waypoints inside the airspace come from the AIP India, and departures leave
+// (and arrivals come in) through gates on the boundary toward real en-route
+// fixes. The five town fixes below are generated visual reference points,
+// marked as such, because the AIP has few points this close to the airport
+// (the SID and STAR charts are not transcribed yet).
 
 import { VABB_LAND } from './vabbLand.js';
 import type { Airport } from '../../engine/types.js';
 import { fixAt, runwayPair, type LatLon } from '../geo.js';
+import { buildAirspaceNav } from '../nav/index.js';
 
 const ARP: LatLon = { lat: 19.088699, lon: 72.867897 };
 
@@ -61,6 +64,18 @@ r32.exits = [
 const HALF_WIDTH = 32;
 const HALF_HEIGHT = 21;
 
+const NAV = buildAirspaceNav(ARP, { halfWidth: HALF_WIDTH, halfHeight: HALF_HEIGHT }, {
+  icao: 'VABB',
+  // Generated visual reference points over real places (not published fixes).
+  generated: [
+    fixAt(ARP, 'VASAI', { lat: 19.391, lon: 72.839 }),
+    fixAt(ARP, 'KALYN', { lat: 19.243, lon: 73.13 }),
+    fixAt(ARP, 'PANVL', { lat: 18.989, lon: 73.117 }),
+    fixAt(ARP, 'URAN', { lat: 18.877, lon: 72.939 }),
+    fixAt(ARP, 'COLBA', { lat: 18.907, lon: 72.815 }),
+  ],
+});
+
 export const VABB: Airport = {
   icao: 'VABB',
   name: 'Chhatrapati Shivaji Maharaj Intl',
@@ -78,22 +93,7 @@ export const VABB: Airport = {
     B77W: 5, B788: 4, B789: 3, A333: 2, A359: 2,
   },
   airlines: ['IGO', 'IGO', 'IGO', 'AIC', 'AIC', 'AKJ', 'SEJ', 'AXB', 'UAE', 'QTR', 'ETD', 'SIA', 'BAW', 'DLH'],
-  fixes: [
-    // Interior fixes over real places.
-    fixAt(ARP, 'VASAI', { lat: 19.391, lon: 72.839 }),
-    fixAt(ARP, 'KALYN', { lat: 19.243, lon: 73.13 }),
-    fixAt(ARP, 'PANVL', { lat: 18.989, lon: 73.117 }),
-    fixAt(ARP, 'URAN', { lat: 18.877, lon: 72.939 }),
-    fixAt(ARP, 'COLBA', { lat: 18.907, lon: 72.815 }),
-    // Invented fixes over the sea.
-    { name: 'OSKAR', x: -18, y: 8, kind: 'fix' },
-    { name: 'TULIP', x: -16, y: -10, kind: 'fix' },
-    // Exit fixes on the boundary (invented names, real directions).
-    { name: 'DAHNU', x: 4, y: HALF_HEIGHT, kind: 'exit' },
-    { name: 'NASIK', x: 24, y: HALF_HEIGHT, kind: 'exit' },
-    { name: 'PUNE', x: HALF_WIDTH, y: -10, kind: 'exit' },
-    { name: 'ALIBG', x: 2, y: -HALF_HEIGHT, kind: 'exit' },
-    { name: 'PEKUR', x: -HALF_WIDTH, y: -12, kind: 'exit' },
-    { name: 'LOTAV', x: -HALF_WIDTH, y: 10, kind: 'exit' },
-  ],
+  fixes: NAV.fixes,
+  entryGates: NAV.entryGates,
+  navDataSources: NAV.sources,
 };

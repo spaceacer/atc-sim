@@ -16,7 +16,7 @@
 //   H [FIX] [L|R]  hold at a fix (or present position), right turns unless L
 //   H [rr] INT | H rr   departure waiting: taxi to holding point INT (or full length) and hold short
 //   A              go around (or cancel a landing clearance not yet established)
-// Example: "AIC12 C 240 L C 3 S 210", then "AIC12 I 27", then "AIC12 L 27"; "IGO451 C PUNE C 11 T"
+// Example: "AIC12 C 240 L C 3 S 210", then "AIC12 I 27", then "AIC12 L 27"; "IGO451 C OPAKA C 11 T"
 
 import type { Command } from '../engine/types.js';
 
@@ -26,7 +26,8 @@ export type ParseResult =
 
 const CALLSIGN_RE = /^[A-Z]{2,3}\d{1,4}[A-Z]?$/;
 const RUNWAY_RE = /^\d{2}[LRC]?$/;
-const FIX_RE = /^[A-Z]{3,5}$/;
+/** A fix: a five-letter waypoint, a 2-3 letter navaid ident (VOR "BBB", NDB "SO"), or a reference point name. */
+const FIX_RE = /^[A-Z]{2,5}$/;
 const INTERSECTION_RE = /^[A-Z]{1,2}\d{1,2}[A-Z]?$/;
 
 export function isCallsign(token: string): boolean {

@@ -139,13 +139,32 @@ export interface RunwayIntersection {
   placeholder?: boolean;
 }
 
-export type FixKind = 'fix' | 'vor' | 'exit';
+/** 'fix' a waypoint, 'vor' a VOR or DVOR (usually with DME), 'ndb' an NDB, 'exit' a departure gate on the boundary. */
+export type FixKind = 'fix' | 'vor' | 'ndb' | 'exit';
 
 export interface Fix {
   name: string;
   x: number;
   y: number;
   kind: FixKind;
+  /**
+   * Where the point comes from: 'real' is published navigation data (the
+   * airport's navigation database names the source and its currency);
+   * 'generated' was made up for the game (a visual reference point, or an
+   * exit gate placed on the boundary). Absent means generated (data before 0.21.0).
+   */
+  source?: 'real' | 'generated';
+  /** Exit gate: the real fix outside the airspace it leads toward; the gate sits where the track to it crosses the boundary. */
+  toward?: { name: string; distNm: number; bearing: number };
+  /** A real point at the same place as another fix (e.g. a waypoint on a VOR): accepted in commands, not drawn twice. */
+  sameAs?: string;
+}
+
+/** Where arrivals come from: a point on the boundary on the track from a real fix outside the airspace. */
+export interface EntryGate {
+  name: string; // the real fix it comes from
+  x: number;
+  y: number;
 }
 
 /** Rectangular airspace centred on the airport reference point. */
@@ -171,6 +190,13 @@ export interface Airport {
   fleet?: Record<string, number>;
   /** Land polygons (flat x, y in nm), drawn on the scope; everything else is water. */
   land?: number[][];
+  /**
+   * Arrival entry gates. Arrivals appear on the boundary near one of these
+   * (picked at random), pointed at the airport. Absent or empty: anywhere on the boundary.
+   */
+  entryGates?: EntryGate[];
+  /** Where the real navigation data comes from, for display (e.g. "AIP India, AIRAC AMDT 11-26, effective 26 Nov 2026"). */
+  navDataSources?: string[];
 }
 
 export interface Wind {
