@@ -297,3 +297,18 @@ test('behind landing traffic: the lighter aircraft at an intersection goes befor
   assert.deepEqual(order, ['MED1', 'HVY1']);
   assert.equal(sim.getState().stats.goArounds, 0);
 });
+
+test('Mumbai 14, busy, two hours unattended: arrivals still find a way off when every exit near the end is taken', async () => {
+  // Regression (0.23.1): with every exit near the end of 14 occupied, the last-resort exit was a
+  // runway node without a holding position and the rollout crashed.
+  const { groundAirportFor } = await import('../src/data/ground/index.js');
+  const traffic = {
+    departures: { minIntervalSec: 140, maxIntervalSec: 220, firstSec: 3 },
+    arrivals: { minIntervalSec: 150, maxIntervalSec: 210, firstSec: 15 },
+  };
+  const sim = new GroundSimulation({ seed: 1, airport: groundAirportFor('vabb'), traffic, windVariable: false, initialWind: { direction: 140, speed: 10 } });
+  assert.equal(sim.getState().runway, '14');
+  assert.doesNotThrow(() => {
+    for (let i = 0; i < 2 * 3600 / sim.dt; i++) sim.step();
+  });
+});

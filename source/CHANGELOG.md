@@ -9,6 +9,15 @@ While the major version is 0, a minor release may also change behaviour that
 saved sessions or trained agents rely on; such changes are listed under
 **Changed**.
 
+## 0.23.1 - 2026-12-08
+
+### Fixed
+- **Ground mode crash at Mumbai on runway 14.** When every exit near the end of
+  the runway had an aircraft waiting at it, an arrival's last-resort exit was a
+  runway node with no holding position, and the rollout crashed. It now takes
+  the furthest exit that has a holding position, even an occupied one. Found in
+  a busy two-hour run; a regression test runs that case.
+
 ## 0.23.0 - 2026-12-08
 
 ### Added

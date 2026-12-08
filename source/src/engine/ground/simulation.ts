@@ -984,8 +984,13 @@ export class GroundSimulation {
         return e.n.id;
       }
     }
-    const last = (exits.length > 0 ? exits[exits.length - 1] : { n: this.graph.node(rwy.lineupNode) }).n.id;
-    ac.exitHold = this.graph.neighbors(last).find((nb) => this.graph.node(nb.to).holdShort)?.to ?? null;
+    // Last resort: the furthest exit with a holding position, even an occupied one.
+    // (The furthest runway node may have none, e.g. near the end of Mumbai 14: turning off
+    // there crashed the rollout.)
+    const anyHold = (id: string) => this.graph.neighbors(id).find((nb) => this.graph.node(nb.to).holdShort)?.to;
+    const withHold = exits.filter((e) => anyHold(e.n.id) !== undefined);
+    const last = (withHold.length > 0 ? withHold[withHold.length - 1] : { n: this.graph.node(rwy.lineupNode) }).n.id;
+    ac.exitHold = anyHold(last) ?? null;
     return last;
   }
 
