@@ -54,7 +54,7 @@ test('developer spawn, edit and remove replay exactly', () => {
   const sim = new Simulation(scenario);
   const script: [number, Command][] = [
     [10, { type: 'devSpawn', callsign: 'DEV1', aircraftType: 'B77W', arrival: true, x: 10, y: 5, altitude: 7000 }],
-    [20, { type: 'devSpawn', callsign: 'DEV2', aircraftType: 'AT76', arrival: false, runway: '27', exitFix: 'PUNE' }],
+    [20, { type: 'devSpawn', callsign: 'DEV2', aircraftType: 'AT76', arrival: false, runway: '27', exitFix: 'OPAKA' }],
     [30, { type: 'devEdit', callsign: 'DEV1', altitude: 4000, heading: 270, speed: 200 }],
     [40, { type: 'devTune', callsign: '', tuning: { climbScale: 3, runwaysOverride: ['14'] } }],
     [50, { type: 'devScore', callsign: '', score: 1234 }],

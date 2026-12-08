@@ -46,7 +46,7 @@ export interface Tuning {
   reopenTailwindKt: number;
   /** A runway in use turns round to its other end once its tailwind exceeds this, kt. */
   runwaySwitchTailwindKt: number;
-  /** Use both ends of a runway at once (the rule before 0.21.2). */
+  /** Use both ends of a runway at once (the rule before 0.22.1). */
   bothDirections: boolean;
   /** Runway ends forced in use (ignores the wind), or null for the normal wind rule. */
   runwaysOverride: string[] | null;

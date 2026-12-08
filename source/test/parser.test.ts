@@ -46,17 +46,17 @@ test('helpful errors', () => {
 });
 
 test('direct-to, routes, line up and takeoff', () => {
-  const r = parseCommand('igo451 c pune c 11 t');
+  const r = parseCommand('igo451 c opaka c 11 t');
   assert.ok(r.ok);
   assert.deepEqual(r.commands, [
-    { type: 'direct', callsign: 'IGO451', fixes: ['PUNE'] },
+    { type: 'direct', callsign: 'IGO451', fixes: ['OPAKA'] },
     { type: 'altitude', callsign: 'IGO451', altitude: 11000 },
     { type: 'takeoff', callsign: 'IGO451' },
   ]);
-  const route = parseCommand('AIC12 C OSKAR LOTAV S 220');
+  const route = parseCommand('AIC12 C NMB DOGAP S 220');
   assert.ok(route.ok);
   assert.deepEqual(route.commands, [
-    { type: 'direct', callsign: 'AIC12', fixes: ['OSKAR', 'LOTAV'] },
+    { type: 'direct', callsign: 'AIC12', fixes: ['NMB', 'DOGAP'] },
     { type: 'speed', callsign: 'AIC12', speed: 220 },
   ]);
   const w = parseCommand('AKJ9 W 32');
@@ -68,11 +68,11 @@ test('heading 000, holds and go-around', () => {
   const zero = parseCommand('AIC1 C 000');
   assert.ok(zero.ok);
   assert.deepEqual(zero.commands, [{ type: 'heading', callsign: 'AIC1', heading: 0 }]);
-  const h = parseCommand('AIC1 C 5 H OSKAR L');
+  const h = parseCommand('AIC1 C 5 H NMB L');
   assert.ok(h.ok);
   assert.deepEqual(h.commands, [
     { type: 'altitude', callsign: 'AIC1', altitude: 5000 },
-    { type: 'hold', callsign: 'AIC1', fix: 'OSKAR', turn: 'L' },
+    { type: 'hold', callsign: 'AIC1', fix: 'NMB', turn: 'L' },
   ]);
   const here = parseCommand('AIC1 H');
   assert.ok(here.ok);

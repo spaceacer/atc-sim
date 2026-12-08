@@ -35,7 +35,7 @@ function departure(sim: Simulation, rwy: string, callsign: string, type = 'A320'
     heading: r.heading,
     speed: 0,
     runway: r.id,
-    exitFix: 'PUNE',
+    exitFix: 'OPAKA',
     exitAltitude: 10000,
   });
 }
@@ -75,7 +75,7 @@ test('parser: TI, and H with a runway or an intersection for a departure', () =>
   });
   assert.deepEqual(parseCommand('IGO1 H 27'), { ok: true, callsign: 'IGO1', commands: [{ type: 'holdShort', callsign: 'IGO1', runway: '27' }] });
   // Airborne holds are unchanged.
-  assert.deepEqual(parseCommand('AIC1 H PUNE L'), { ok: true, callsign: 'AIC1', commands: [{ type: 'hold', callsign: 'AIC1', fix: 'PUNE', turn: 'L' }] });
+  assert.deepEqual(parseCommand('AIC1 H OPAKA L'), { ok: true, callsign: 'AIC1', commands: [{ type: 'hold', callsign: 'AIC1', fix: 'OPAKA', turn: 'L' }] });
 });
 
 test('immediate takeoff lines up and rolls in 3 s, from the holding point or while lining up', () => {

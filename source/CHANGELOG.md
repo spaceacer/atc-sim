@@ -9,7 +9,7 @@ While the major version is 0, a minor release may also change behaviour that
 saved sessions or trained agents rely on; such changes are listed under
 **Changed**.
 
-## 0.21.2 - 2026-12-08
+## 0.22.1 - 2026-12-08
 
 ### Fixed
 - **One direction per runway.** Both ends of a strip (09 and 27) were in use at
@@ -21,6 +21,50 @@ saved sessions or trained agents rely on; such changes are listed under
   wind shifts do not turn the runway round. Developer mode's "Use both ends of
   a runway" brings back the old rule. Crossing runways are still chosen per
   runway, so Mumbai can still have 27 and 32 in use together.
+## 0.22.0 - 2026-12-08
+
+### Added
+- **Real navigation data** (`src/data/nav/`). A navigation database of country
+  datasets, each record with its source, amendment and effective date, and
+  coordinates kept exactly as printed. First dataset, India, from the AIP India
+  (Airports Authority of India): ENR 4.1 radio navigation aids (30 VOR/DVOR/DME
+  and NDB stations, AIRAC AMDT 11-26, effective 26 Nov 2026) and ENR 4.4
+  significant points (108 five-letter waypoints with the ATS routes they are on,
+  AMDT 10-26, effective 29 Oct 2026), around Mumbai (17-22 N, 71-76 E) and
+  Bengaluru (11-16 N, 75-80 E). Routes struck through in the AIP are left out.
+  Navaid positions were compared with OurAirports: nine agree within 0.2 nm;
+  where they differ, the AIP is kept. Procedures (SIDs and STARs) have a place
+  in the schema; India's are PDF charts, not transcribed yet, and listed as pending.
+- **Airspace builder** (`buildAirspaceNav`): any airport gets its real fixes and
+  gates from every dataset covering it, by geography, with no airport-specific
+  lists. Real VORs, NDBs and waypoints inside the airspace become fixes.
+  **Gates** are where tracks to real fixes outside the airspace cross the
+  boundary: from the airport's SIDs and STARs when a dataset has them,
+  otherwise from the en-route network (airway junctions and VORs within 150 nm,
+  spread at least 25 degrees apart). Generated points are marked, and one that
+  would borrow a real name is dropped.
+- **Arrivals come in at entry gates** (where a map has them): within 3 nm of a
+  gate, pointed at the airport give or take 10 degrees, and the message names
+  it ("entering from the northeast via AKTIV"). The practice field keeps
+  arrivals anywhere on the edge.
+- **Scope symbols by kind:** VOR hexagon, NDB circle, published waypoint
+  four-point star, generated reference point a small circle with a fainter name.
+  The main menu shows each map's real fixes, reference points, gates and source.
+- Commands accept 2-letter fix names (NDB idents such as `SO`).
+- `npm run nav:check`: validates every dataset (identifiers, coordinates,
+  sources and currency, duplicates), lists what each map gets, and with
+  `--ourairports navaids.csv` compares navaid positions with OurAirports.
+
+### Changed
+- **Mumbai and Bengaluru fixes.** Mumbai: real BBB, NMB (Navi Mumbai VOR) and
+  DOGAP; gates AKTIV, OJR, OPAKA, AVKOR, BEKUT, ERVIS, EXOLU, IPNIB; generated
+  reference points VASAI, KALYN, PANVL, URAN, COLBA. The invented OSKAR,
+  TULIP and exit fixes DAHNU, NASIK, PUNE, ALIBG, PEKUR and LOTAV are gone.
+  Bengaluru: real BIA, BBG (HAL VOR) and UGRIX (on BBG); gates VINEP, XIVIL,
+  LEKAP, ADKAL, AKTIM, MUDIT, PEXEG, GUNIM, OPAMO; the six town reference points
+  stay; HYDRA, PUTAP, CHENA, HOSUR, MYSRU, MANGL and TUMKR are gone. Saved
+  sessions and scenarios for these maps replay differently (new spawn points
+  and exit fixes), and the AI `direct_fix` action indexes the new fix lists.
 
 ## 0.21.1 - 2026-12-08
 

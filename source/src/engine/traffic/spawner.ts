@@ -1,5 +1,7 @@
 // Seeded traffic generation.
-//  Arrivals: anywhere on the airspace edge, 4,000-8,000 ft, heading roughly at the airport.
+//  Arrivals: near an entry gate on the airspace edge (where the airport has
+//  them: tracks in from real fixes), otherwise anywhere on the edge;
+//  4,000-8,000 ft, heading roughly at the airport.
 //  Departures: appear holding short of the preferred runway in use, with an
 //  assigned exit fix and the minimum altitude to leave at.
 
@@ -23,6 +25,10 @@ const CORNER_INSET_NM = 4;
 /** Arrivals point at the airport give or take this much, degrees. */
 const HEADING_SPREAD = 20;
 const SPAWN_ATTEMPTS = 12;
+/** Arrivals at an entry gate appear up to this far either side of it along the edge, nm. */
+const GATE_SPREAD_NM = 3;
+/** ...pointed at the airport give or take this much, degrees (they come in on a track, not from anywhere). */
+const GATE_HEADING_SPREAD = 10;
 const MAX_WAITING_DEPARTURES = 4;
 /** Retry delay when there is no room, seconds. */
 const RETRY_SEC = 20;
@@ -72,8 +78,16 @@ export function trySpawnArrival(
   if (!due(timer, profile, tick)) return null;
 
   const { halfWidth: hw, halfHeight: hh } = airport.boundary;
-  let chosen: { x: number; y: number; altitude: number } | null = null;
-  for (let attempt = 0; attempt < SPAWN_ATTEMPTS && !chosen; attempt++) {
+  const gates = airport.entryGates ?? [];
+  let chosen: { x: number; y: number; altitude: number; gate?: string } | null = null;
+  for (let attempt = 0; attempt < SPAWN_ATTEMPTS && !chosen && gates.length > 0; attempt++) {
+    // Near an entry gate: on the track in from a real fix, slid a little along the edge.
+    const gate = pick(rng, gates);
+    const { x, y } = slideAlongEdge(gate.x, gate.y, (nextFloat(rng) * 2 - 1) * GATE_SPREAD_NM, airport);
+    const altitude = pick(rng, ARRIVAL_ALTITUDES) + altitudeBase(airport);
+    if (isClear(x, y, altitude, traffic)) chosen = { x, y, altitude, gate: gate.name };
+  }
+  for (let attempt = 0; attempt < SPAWN_ATTEMPTS && !chosen && gates.length === 0; attempt++) {
     // Pick a point on the perimeter, uniformly by length, away from the corners.
     const w = 2 * (hw - CORNER_INSET_NM);
     const h = 2 * (hh - CORNER_INSET_NM);
@@ -104,7 +118,7 @@ export function trySpawnArrival(
 
   const typeInfo = pickType(rng, airport, mix);
   const callsign = newCallsign(rng, airport, spawner.usedCallsigns);
-  const spread = (nextFloat(rng) * 2 - 1) * HEADING_SPREAD;
+  const spread = (nextFloat(rng) * 2 - 1) * (chosen.gate ? GATE_HEADING_SPREAD : HEADING_SPREAD);
   const heading = Math.round(normHeading(bearing(chosen.x, chosen.y, 0, 0) + spread)) || 360;
   timer.spawned++;
   schedule(timer, profile, rng, tick, dt);
@@ -122,7 +136,16 @@ export function trySpawnArrival(
     speed: Math.min(ARRIVAL_SPEED, performanceOf(aircraft).maxSpeed),
     targetSpeed: Math.min(ARRIVAL_SPEED, performanceOf(aircraft).maxSpeed),
   } satisfies Partial<Aircraft>);
-  return { aircraft, where: compassName(chosen.x, chosen.y) };
+  const from = compassName(chosen.x, chosen.y);
+  return { aircraft, where: chosen.gate ? `${from} via ${chosen.gate}` : from };
+}
+
+/** Move a point on the boundary by `d` nm along its edge, staying CORNER_INSET_NM from the corners. */
+function slideAlongEdge(x: number, y: number, d: number, airport: Airport): { x: number; y: number } {
+  const { halfWidth: hw, halfHeight: hh } = airport.boundary;
+  const clamp = (v: number, lim: number) => Math.max(-lim + CORNER_INSET_NM, Math.min(lim - CORNER_INSET_NM, v));
+  if (Math.abs(Math.abs(y) - hh) < 1e-6) return { x: clamp(x + d, hw), y };
+  return { x, y: clamp(y + d, hh) };
 }
 
 /** A new departure holding short of its runway, if one is due and the queue has room. */

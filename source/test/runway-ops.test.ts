@@ -54,7 +54,7 @@ function departure(sim: Simulation, rwy: string, callsign = 'DEP1'): Aircraft {
     heading: r.heading,
     speed: 0,
     runway: r.id,
-    exitFix: 'PUNE',
+    exitFix: 'OPAKA',
     exitAltitude: 10000,
   });
 }
