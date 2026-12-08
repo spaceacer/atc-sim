@@ -77,6 +77,12 @@ export interface Tuning {
   // Traffic and weather
   arrivalsPaused: boolean;
   departuresPaused: boolean;
+  /**
+   * Flow control: no new arrival appears while this many are already airborne in the
+   * airspace (0 = no limit). The next one appears as soon as there is room, as if it
+   * had been held back outside. The autonomous controller sets it.
+   */
+  arrivalCap: number;
   /** Multiplies the time between new aircraft (0.5 = twice the traffic). */
   trafficIntervalScale: number;
   windFrozen: boolean;
@@ -125,6 +131,7 @@ export const DEFAULT_TUNING: Readonly<Tuning> = Object.freeze({
   brakingScale: 1,
   arrivalsPaused: false,
   departuresPaused: false,
+  arrivalCap: 0,
   trafficIntervalScale: 1,
   windFrozen: false,
 });
@@ -192,6 +199,7 @@ export const TUNING_FIELDS: readonly TuningField[] = [
 
   { group: 'Traffic and weather', key: 'arrivalsPaused', label: 'Pause new arrivals' },
   { group: 'Traffic and weather', key: 'departuresPaused', label: 'Pause new departures' },
+  { group: 'Traffic and weather', key: 'arrivalCap', label: 'Most arrivals in the airspace at once (0 = no limit)', min: 0, max: 60, step: 1 },
   { group: 'Traffic and weather', key: 'trafficIntervalScale', label: 'Time between new aircraft ×', min: 0.05, max: 20, step: 0.05 },
   { group: 'Traffic and weather', key: 'windFrozen', label: 'Freeze the wind' },
 ];
