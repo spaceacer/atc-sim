@@ -738,6 +738,16 @@ code {
   cursor: pointer;
 }
 
+.settings .primary.danger {
+  border-color: var(--bad);
+  background: var(--bad);
+  color: #fff;
+}
+
+.traffic-now {
+  justify-content: flex-end;
+}
+
 /* Ground mode */
 
 .g-wind {

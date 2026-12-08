@@ -20,6 +20,7 @@ import type {
   SimEvent,
   SimState,
   SpawnProfile,
+  TrafficProfile,
   Wind,
 } from './types.js';
 import { CATEGORY_TYPE, TYPE_DATA, performanceOf, takeoffRunNeeded, type Performance } from './aircraft/performance.js';
@@ -101,6 +102,8 @@ export class Simulation {
   private rng: RngState;
   private weatherRng: RngState;
   private spawner: SpawnerState;
+  /** Traffic in force: the scenario's, until a setTraffic command changes it. */
+  private traffic: TrafficProfile;
   private events: SimEvent[] = [];
   private conflictPairs = new Set<string>();
   private warningPairs = new Set<string>();
@@ -138,6 +141,7 @@ export class Simulation {
     this.retune();
     this.rng = createRng(scenario.seed);
     this.weatherRng = createRng((scenario.seed ^ WEATHER_SALT) >>> 0);
+    this.traffic = scenario.traffic;
     this.spawner = createSpawner(scenario.traffic.arrivals, scenario.traffic.departures, DT);
     const wind = initialWind(scenario.weather, this.weatherRng);
     this.state = {
@@ -285,7 +289,7 @@ export class Simulation {
     this.checkRunwayConflicts(tick);
 
     // 4. New traffic.
-    const { traffic } = this.scenario;
+    const { traffic } = this;
     const arrival = this.tune.arrivalsPaused
       ? null
       : trySpawnArrival(this.spawner, this.rng, this.spawnProfile(traffic.arrivals), airport, s.aircraft, tick, DT, this.nextId, traffic.mix);
@@ -1191,6 +1195,23 @@ export class Simulation {
         this.refreshRunways(s.tick);
         const shown = changed.map((k) => `${k} = ${JSON.stringify(this.tune[k])}`).join(', ');
         return { ok: true, message: `Developer mode: ${shown}` };
+      }
+      case 'setTraffic': {
+        const t = cmd.traffic;
+        const ok = (p: SpawnProfile | undefined) =>
+          p !== undefined && Number.isFinite(p.minIntervalSec) && Number.isFinite(p.maxIntervalSec) && p.minIntervalSec > 0 && p.maxIntervalSec >= p.minIntervalSec;
+        if (!t || !ok(t.arrivals) || !ok(t.departures)) return { ok: false, message: 'Traffic: spawn intervals must be positive, min no more than max' };
+        this.traffic = { arrivals: { ...t.arrivals }, departures: { ...t.departures }, ...(t.mix ? { mix: { ...t.mix } } : {}) };
+        // The next spawn comes no later than the new longest interval from now, so busier traffic starts at once.
+        for (const [timer, p] of [
+          [this.spawner.arrivals, this.traffic.arrivals],
+          [this.spawner.departures, this.traffic.departures],
+        ] as const) {
+          timer.nextTick = Math.min(timer.nextTick, s.tick + Math.max(1, Math.round(this.spawnProfile(p).maxIntervalSec / DT)));
+        }
+        const every = (p: SpawnProfile) => `${Math.round(p.minIntervalSec)}-${Math.round(p.maxIntervalSec)} s`;
+        const label = cmd.label ? `${cmd.label}: ` : '';
+        return { ok: true, message: `Traffic set to ${label}arrivals every ${every(this.traffic.arrivals)}, departures every ${every(this.traffic.departures)}` };
       }
       case 'devScore': {
         if (!Number.isFinite(cmd.score)) return { ok: false, message: 'Developer mode: score must be a number' };

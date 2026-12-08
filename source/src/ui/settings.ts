@@ -320,11 +320,22 @@ export interface WindHooks {
   set: (direction: number, speed: number, hold: boolean) => void;
 }
 
+/** The in-game "Traffic now" controls (approach radar only). */
+export type TrafficChoice = Pick<Settings, 'arrivals' | 'departures' | 'turboprops' | 'heavies'> & { level: string };
+export interface TrafficHooks {
+  /** Traffic levels to offer, as [id, label]. */
+  levels: readonly Choice[];
+  /** The session's traffic now, or null when there is no session to change. */
+  get: () => TrafficChoice | null;
+  set: (t: TrafficChoice) => void;
+}
+
 export function buildSettingsDialog(
   dialog: HTMLDialogElement,
   get: () => Settings,
   onSave: (s: Settings) => void,
   wind?: WindHooks,
+  traffic?: TrafficHooks,
 ): void {
   dialog.replaceChildren();
   const form = document.createElement('form');
@@ -337,7 +348,7 @@ export function buildSettingsDialog(
   h.textContent = 'Settings';
   const note = document.createElement('p');
   note.className = 'settings-note';
-  note.textContent = 'Apply at once. Airport, traffic, weather and rules are chosen on the main menu.';
+  note.textContent = 'Apply at once. Airport, weather and rules are chosen on the main menu; wind and traffic can also be changed here during a session.';
   const close = button('Close', 'ghost');
   close.addEventListener('click', () => dialog.close());
   head.append(h, close);
@@ -435,6 +446,61 @@ export function buildSettingsDialog(
     });
   }
 
+  // Traffic now: like Wind now, a logged session command, applied at once.
+  let trafficFs: HTMLFieldSetElement | null = null;
+  let trafficFill = () => {};
+  if (traffic) {
+    trafficFs = document.createElement('fieldset');
+    const legend = document.createElement('legend');
+    legend.textContent = 'Traffic now';
+    const fields: [keyof TrafficChoice, string, readonly Choice[]][] = [
+      ['level', 'Traffic level', traffic.levels],
+      ['arrivals', 'Arrivals', RATES],
+      ['departures', 'Departures', RATES],
+      ['turboprops', 'Turboprops', SHARES],
+      ['heavies', 'Heavies', SHARES],
+    ];
+    const sels = new Map<keyof TrafficChoice, HTMLSelectElement>();
+    trafficFs.append(legend);
+    for (const [key, label, choices] of fields) {
+      const row = document.createElement('label');
+      row.className = 'settings-row';
+      const name = document.createElement('span');
+      name.textContent = label;
+      const sel = document.createElement('select');
+      for (const [v, l] of choices) sel.add(new Option(l, v));
+      row.append(name, sel);
+      sels.set(key, sel);
+      trafficFs.append(row);
+    }
+    const applyRow = document.createElement('div');
+    applyRow.className = 'settings-row traffic-now';
+    const apply = button('Set traffic', 'primary');
+    applyRow.append(apply);
+    const hint = document.createElement('p');
+    hint.className = 'settings-hint';
+    hint.textContent = 'Changes the traffic in this session at once (aircraft already here stay) and becomes the default for the next session.';
+    trafficFs.append(applyRow, hint);
+    (windFs ?? note).after(trafficFs);
+    trafficFill = () => {
+      const t = traffic.get();
+      if (trafficFs) trafficFs.hidden = t === null;
+      if (!t) return;
+      for (const [key, sel] of sels) sel.value = String(t[key]);
+    };
+    apply.addEventListener('click', () => {
+      const v = (k: keyof TrafficChoice) => sels.get(k)!.value;
+      traffic.set({
+        level: v('level'),
+        arrivals: v('arrivals') as TrafficChoice['arrivals'],
+        departures: v('departures') as TrafficChoice['departures'],
+        turboprops: v('turboprops') as TrafficChoice['turboprops'],
+        heavies: v('heavies') as TrafficChoice['heavies'],
+      });
+      trafficFill();
+    });
+  }
+
   const actions = document.createElement('div');
   actions.className = 'settings-actions';
   const reset = button('Defaults', 'link');
@@ -472,6 +538,7 @@ export function buildSettingsDialog(
   dialog.addEventListener('settings-open', () => {
     write(get());
     windFill();
+    trafficFill();
   });
 }
 

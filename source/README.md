@@ -6,7 +6,7 @@ Two modes: **Approach radar** (vector, sequence and clear arrivals and
 departures) and **Ground** (push back, taxi and hold aircraft at Mumbai or on a practice
 airport while the tower and the airborne traffic run automatically).
 
-**Version 0.22.1.** The project follows Semantic Versioning (`MAJOR.MINOR.PATCH`);
+**Version 0.23.0.** The project follows Semantic Versioning (`MAJOR.MINOR.PATCH`);
 what changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 In the approach mode, arrivals enter from the edge of a rectangular airspace
@@ -24,7 +24,7 @@ Maps: **Mumbai CSMIA (VABB)** with its real crossing runways 09/27 and 14/32,
 ## Play
 
 **No install:** play at <https://spaceacer.github.io/atc-sim/>, or double-click
-`ATC-Sim-0.22.1.html` (everything is inside that one file).
+`ATC-Sim-0.23.0.html` (everything is inside that one file).
 
 The game opens on the **main menu**: pick the airport, the position
 (**Approach radar** or **Ground**, where the airport offers it) and the
@@ -33,13 +33,15 @@ for the session.
 
 In a session, the icon rail on the left holds **Menu** (or the browser's Back
 button: pauses and offers to save before returning to the menu), **Save**,
-**Restart** (same choices, new traffic), **Path** (approach radar: shows
+**Settings**, **Path** (approach radar: shows
 the whole route the selected aircraft has flown, coloured by altitude, like
 Flightradar24), the **score** (hover or focus it for
-the breakdown; it flashes green when points are won and red after a penalty) and **Settings**. The panel on
+the breakdown; it flashes green when points are won and red after a penalty) and,
+at the bottom, **Restart** (same choices, new traffic; it asks first, and can
+save the session before restarting). The panel on
 the right shows the clock and wind, then the arrival and departure strips,
-messages and the command help; the **speed slider** (pause, 1× to 16×, Max)
-sits at its foot.
+messages and the command help; the **speed bar** (Pause/Play, a 1× to 8×
+slider, a separate 16× button) sits at its foot.
 
 The **runway view** in a corner of the scope (bottom right by default) is a
 zoomed-in map of the runways: departures holding and lined up, takeoff rolls,
@@ -239,6 +241,9 @@ choices are remembered in the browser when it allows storage.
 - **Wind now:** set the wind direction and speed at once, and hold it there
   (stop it shifting). The main menu also sets the starting wind direction and
   speed, or leaves them random.
+- **Traffic now:** change the traffic level, arrival and departure rates and the
+  turboprop and heavy shares during a session (approach radar). Aircraft already
+  in the airspace stay; it also becomes the default for the next session.
 - **Runway view:** on or off, corner, size, opacity.
 - **Assistance:** conflict alerts on or off, pause on a separation loss or a
   go-around, sound alerts, and **helper buttons** (both modes): turn them off
@@ -387,7 +392,7 @@ every command with its tick. **Load saved session or scenario** (main menu) repl
 to the saved moment (paused), reproducing the exact state. A scenario file is the same
 format with no commands; examples are in `scenarios/`. Files record the simulator version that saved them
 (`appVersion`). Saving does not work inside the hosted claude.ai
-page (downloads are blocked there); use `ATC-Sim-0.22.1.html` or `npm run dev`.
+page (downloads are blocked there); use `ATC-Sim-0.23.0.html` or `npm run dev`.
 
 ## Python and AI training
 
