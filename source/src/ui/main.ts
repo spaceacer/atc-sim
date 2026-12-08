@@ -676,7 +676,7 @@ function ensureGroundApp(): GroundApp {
     actions: $('g-actions'),
     form: $<HTMLFormElement>('g-form'),
     input: groundInput,
-    newGame: $('g-new'),
+    newGame: document.createElement('button'), // main.ts asks before restarting
     clock: $('g-clock'),
     rate: $('g-rate'),
     wind: $('g-wind'),
@@ -730,6 +730,13 @@ function enterSession(choice: MenuStart, file?: SessionFile): void {
     radar.resize();
     input.focus();
   }
+}
+
+/** The session line after Traffic now changed the traffic (approach mode). */
+function updateSessionLine(): void {
+  const d = matchPreset({ traffic: findTraffic(trafficId).id as MenuStart['traffic'], settings });
+  const diff = d === 'custom' ? 'Custom' : (PRESETS.find((p) => p.id === d)?.label ?? '');
+  $('session-meta').textContent = `Approach · ${diff} · ${findTraffic(trafficId).label} traffic`;
 }
 
 function sessionLabel(choice: MenuStart): void {
@@ -812,11 +819,48 @@ function flashScore(box: HTMLElement, kind: 'good' | 'bad'): void {
   box.classList.add(kind === 'good' ? 'flash-good' : 'flash');
 }
 
-$('new-game').addEventListener('click', () => {
+function restartSession(): void {
+  if (mode === 'ground') {
+    track('feature/restart/ground');
+    groundApp?.restart();
+    return;
+  }
   track(`feature/restart/${sessionTag}`);
   seed = newSeed();
   if (trafficId === 'custom') trafficId = 'normal';
   startGame();
+}
+
+// Restart asks first: it throws the session away. Paused while asking; Keep playing resumes.
+const restartDialog = $<HTMLDialogElement>('restart-dialog');
+let speedBeforeRestart: number | 'max' = 0;
+let restarting = false;
+function askRestart(): void {
+  if (!inSession || restartDialog.open) return;
+  speedBeforeRestart = speed;
+  restarting = false;
+  setSpeed(0);
+  groundApp?.pause();
+  $('restart-save').hidden = mode !== 'approach'; // ground sessions cannot be saved yet
+  restartDialog.showModal();
+}
+for (const id of ['new-game', 'g-new']) $(id).addEventListener('click', askRestart);
+$('restart-cancel').addEventListener('click', () => restartDialog.close());
+$('restart-go').addEventListener('click', () => {
+  restarting = true;
+  restartDialog.close();
+  restartSession();
+});
+$('restart-save').addEventListener('click', () => {
+  saveSession();
+  restarting = true;
+  restartDialog.close();
+  restartSession();
+});
+restartDialog.addEventListener('close', () => {
+  if (!restarting && mode === 'approach') setSpeed(speedBeforeRestart);
+  if (!restarting && mode === 'ground') groundApp?.resume();
+  (mode === 'approach' ? input : groundInput).focus();
 });
 
 const settingsDialog = $<HTMLDialogElement>('settings-dialog');
@@ -846,6 +890,24 @@ buildSettingsDialog(
       sim.command({ type: 'setWind', callsign: '', direction, speed, hold });
       handleEvents(sim.drainEvents());
       lastPanelUpdate = 0;
+    },
+  },
+  {
+    levels: TRAFFIC_LEVELS.map((t) => [t.id, t.label] as const),
+    get: () => {
+      if (mode !== 'approach' || !inSession) return null;
+      const level = trafficId === 'custom' ? findTraffic(null).id : trafficId;
+      return { level, arrivals: settings.arrivals, departures: settings.departures, turboprops: settings.turboprops, heavies: settings.heavies };
+    },
+    set: (t) => {
+      const level = findTraffic(t.level);
+      trafficId = level.id;
+      settings = { ...settings, arrivals: t.arrivals, departures: t.departures, turboprops: t.turboprops, heavies: t.heavies };
+      saveSettings(settings);
+      traffic = trafficFor(level.profile, settings);
+      track(`feature/traffic-now/${level.id}`);
+      sim.command({ type: 'setTraffic', callsign: '', traffic, label: level.label }); // the reply goes to Messages
+      updateSessionLine();
     },
   },
 );

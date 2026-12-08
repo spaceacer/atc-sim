@@ -9,6 +9,25 @@ While the major version is 0, a minor release may also change behaviour that
 saved sessions or trained agents rely on; such changes are listed under
 **Changed**.
 
+## 0.23.0 - 2026-12-08
+
+### Added
+- **Traffic now (Settings, during a session).** Traffic level, arrival and
+  departure rates, turboprop and heavy shares can be changed mid-game with
+  "Set traffic", like Wind now. Aircraft already in the airspace stay; the next
+  spawn comes no later than the new longest interval, so going busier takes
+  effect at once. It is a logged session command (`setTraffic`), so saved
+  sessions and replays stay exact, and it becomes the default for the next
+  session. Approach mode only.
+- **Restart asks first.** The Restart button opens "Restart the session?"
+  (Keep playing, Save then restart, Restart). The game pauses while it asks and
+  Keep playing resumes at the speed you had. Both modes.
+
+### Changed
+- Settings and Restart swapped places on the left rail: Settings is near the
+  top (where Restart was) and Restart at the bottom, away from the buttons used
+  most. Both modes.
+
 ## 0.22.1 - 2026-12-08
 
 ### Fixed

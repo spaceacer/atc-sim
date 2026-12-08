@@ -70,6 +70,7 @@ export class GroundApp {
   private seed = 1;
   private selectedId: number | null = null;
   private speed = 1;
+  private beforePause = 1;
   private readonly speedBar: SpeedBar;
   private accumulator = 0;
   private lastFrame = performance.now();
@@ -123,7 +124,8 @@ export class GroundApp {
     return new GroundSimulation(scenario);
   }
 
-  private restart(): void {
+  /** New traffic, same airport and settings (the rail button asks first, in main.ts). */
+  restart(): void {
     this.sim = this.newSim();
     this.view = new GroundView(this.el.canvas, this.airport, this.sim.graph);
     this.selectedId = null;
@@ -476,7 +478,6 @@ export class GroundApp {
     input.addEventListener('keydown', (ev) => {
       if (ev.key === 'Escape') this.select(null);
     });
-    this.el.newGame.addEventListener('click', () => this.restart());
   }
 
   /** + / - / fit buttons over the map (the wheel and a double click also zoom; drag to pan). */
@@ -508,7 +509,13 @@ export class GroundApp {
   }
 
   pause(): void {
+    this.beforePause = this.speed;
     this.setSpeed(0);
+  }
+
+  /** Back to the speed before pause() (a dialog that was cancelled). */
+  resume(): void {
+    this.setSpeed(this.beforePause);
   }
 
   /** Pulse the score button: green for points won, red for a penalty. */

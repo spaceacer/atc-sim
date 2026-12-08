@@ -285,6 +285,8 @@ export type Command =
   | { type: 'setWind'; callsign: string; direction: number; speed: number; hold?: boolean }
   | { type: 'devTune'; callsign: string; tuning: Partial<Tuning> }
   | { type: 'devScore'; callsign: string; score: number }
+  /** Change the traffic during a session (Settings > Traffic now). `label` only names it in the reply. */
+  | { type: 'setTraffic'; callsign: string; traffic: TrafficProfile; label?: string }
   | {
       type: 'devSpawn';
       callsign: string;
@@ -303,7 +305,7 @@ export type Command =
   | { type: 'devEdit'; callsign: string; x?: number; y?: number; altitude?: number; heading?: number; speed?: number };
 
 /** Command types that control the session rather than instruct an aircraft. */
-export const SESSION_COMMANDS: readonly Command['type'][] = ['setWind', 'devTune', 'devScore', 'devSpawn', 'devRemove', 'devEdit'];
+export const SESSION_COMMANDS: readonly Command['type'][] = ['setWind', 'setTraffic', 'devTune', 'devScore', 'devSpawn', 'devRemove', 'devEdit'];
 
 export interface CommandResult {
   ok: boolean;
