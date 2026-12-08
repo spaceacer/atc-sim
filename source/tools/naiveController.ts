@@ -46,7 +46,8 @@ export function naiveCommands(state: SimState, airport: Airport): Command[] {
     const toX = gateX - ac.x;
     const toY = gateY - ac.y;
 
-    if (ac.targetAltitude > airport.elevation + 3000) out.push({ type: 'altitude', callsign: cs, altitude: 3000 });
+    const finalAlt = Math.round(airport.elevation / 1000) * 1000 + 3000;
+    if (ac.targetAltitude > finalAlt) out.push({ type: 'altitude', callsign: cs, altitude: finalAlt });
     if (ac.targetSpeed > 210) out.push({ type: 'speed', callsign: cs, speed: 210 });
 
     const interceptHdg = Math.round(normHeading(runway.heading - side * INTERCEPT_ANGLE));

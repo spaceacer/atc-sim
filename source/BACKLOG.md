@@ -134,3 +134,32 @@ Status: shipped in 0.7.0. Still open: Mumbai's real intersection names and take-
 - GA apron rules (small aircraft only, own taxi flow).
 - Refine geometry: curves instead of straight legs, E taxiway near the NW end
   (now an offset line), E and E1 as separate crossing nodes, stand positions.
+
+---
+
+# Round 5 (8 Dec 2026). Done in 0.20.0.
+
+Requests and how they were read:
+- **Clearances when one aircraft lands and another takes off.** Read as the
+  runway rules between landing and departing traffic, above all on crossing
+  runways: a crossing runway is blocked only by traffic on the intersection or
+  still to go through it (FAA JO 7110.65 3-9-8, 3-10-4; ICAO Doc 4444 7.9-7.10),
+  and clearances now carry traffic information.
+- **No go-around because traffic is lined up on a different runway.** A departure
+  lined up and waiting on a crossing runway, away from the intersection, no longer
+  blocks it. The other end of the same strip (09 vs 27) still does: it is the
+  same concrete.
+- **Developer mode** to change "pretty much everything": every rule constant,
+  score, performance multiplier, traffic and wind, plus adding, moving and removing
+  aircraft. Logged as session commands so replays stay exact.
+- **Kempegowda International (VOBL):** approach radar only. Real runway
+  coordinates; fixes and exits are placeholders.
+- **Wind direction and magnitude in Settings:** both at session start (main
+  menu) and live (Settings > Wind now).
+- **Runway view:** bottom right by default, adjustable in Settings, the ground
+  mode's map where there is one, with an opacity slider in its title bar.
+- **Exit speeds:** rapid exits at 40 kt, right-angle exits at 15 kt, in both modes.
+- **Strips:** one line each to save vertical space.
+
+Still open: Bengaluru's real exits, taxiways and fixes (needs AD 2 VOBL charts);
+a Bengaluru ground layout; LAHSO (land and hold short) on crossing runways.

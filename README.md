@@ -6,7 +6,7 @@ A browser-based air traffic control game. Vector arrivals onto the runway, seque
 
 No install, no account. It runs entirely in your browser, and works on desktop (a keyboard is recommended).
 
-**Version 0.19.0**
+**Version 0.20.0**
 
 ## Getting started
 
@@ -15,10 +15,12 @@ The game opens on a main menu. Pick an airport, your position (approach radar or
 ## Two modes
 
 **Approach radar**
-- Arrivals enter from the edges of the airspace at 4,000-8,000 ft. You vector, descend and clear them to land.
+- Arrivals enter from the edges of the airspace at 4,000-8,000 ft (higher at Bengaluru, a 3,000 ft field). You vector, descend and clear them to land.
 - Departures wait at their runway until you line them up and clear them for takeoff, then must leave through the right exit fix, high enough.
 - Wind shifts slowly and decides which runways are in use.
-- Maps: **Mumbai (VABB)** with its crossing runways 09/27 and 14/32, and a single-runway practice field.
+- Maps: **Mumbai (VABB)** with its crossing runways 09/27 and 14/32, **Bengaluru (VOBL)** with its parallel runways 09L/27R and 09R/27L, and a single-runway practice field.
+- A **runway view** in the corner of the radar zooms in on the runways: departures lined up, landings rolling out and turning off at high-speed or right-angle exits. It has its own opacity slider.
+- Change the **wind** any time from Settings, and turn on **developer mode** to change rules, timings, scoring, aircraft performance and traffic, or add and move aircraft.
 
 **Ground**
 - You are the ground controller at a practice airport: push aircraft back, taxi them to the runway, and taxi arrivals to their stands.

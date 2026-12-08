@@ -43,6 +43,11 @@ export function setGroundPalette(p: GroundPalette): void {
   Object.assign(C, p);
 }
 
+/** The live ground palette (follows the theme). */
+export function groundPalette(): Readonly<GroundPalette> {
+  return C;
+}
+
 const FONT = '"JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 const MARGIN = 18;
 const MIN_ZOOM = 0.9;
@@ -53,6 +58,19 @@ const CONNECTOR_LABEL_ZOOM = 1.5;
 const TAXI_WIDTH_M = 23;
 /** Approximate wingspans for drawing, m. */
 const SPAN: Record<string, number> = { AT76: 27, DH8D: 28, CRJ9: 25, E75L: 28, B77W: 65, B788: 60, B789: 60, A333: 60, A359: 65 };
+
+/** An aircraft drawn on the approach radar's runway view. */
+export interface InsetPlane {
+  id: number;
+  x: number; // m, in the view's map
+  y: number;
+  heading: number;
+  type: string;
+  callsign: string;
+  tag: string;
+  isArrival: boolean;
+  conflict: boolean;
+}
 
 export class GroundView {
   private readonly ctx: CanvasRenderingContext2D;
@@ -68,6 +86,8 @@ export class GroundView {
   private dirty = true;
   private hits: { id: number; x: number; y: number; bx: number; by: number; bw: number; bh: number }[] = [];
   runway = '27';
+  /** Small map (the approach radar's runway view): no title, apron or building names. */
+  compact = false;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -471,8 +491,10 @@ export class GroundView {
     ctx.textAlign = 'left';
     ctx.font = `600 11px ${FONT}`;
     ctx.fillStyle = C.label;
-    ctx.fillText(`${a.icao}  GROUND${z > 1.05 ? `   zoom ${z.toFixed(1)}x` : ''}`, 12, 20);
-    if (a.icao === 'XGND') {
+    if (!this.compact) ctx.fillText(`${a.icao}  GROUND${z > 1.05 ? `   zoom ${z.toFixed(1)}x` : ''}`, 12, 20);
+    if (this.compact) {
+      // Runway view: no apron names, the map is too small for them.
+    } else if (a.icao === 'XGND') {
       ctx.font = `11px ${FONT}`;
       ctx.fillText('Terminal apron', this.sx(-1750), this.sy(330) + 4);
       ctx.fillText('Cargo apron', this.sx(-1750), this.sy(-330) + 4);
@@ -650,7 +672,7 @@ export class GroundView {
       ctx.lineTo(this.sx(j.x2), this.sy(j.y2));
       ctx.stroke();
     }
-    if (this.zoom >= 1.2) {
+    if (this.zoom >= (this.compact ? 4 : 1.2)) {
       ctx.font = `600 11px ${FONT}`;
       ctx.fillStyle = C.label;
       ctx.textAlign = 'center';
@@ -769,17 +791,53 @@ export class GroundView {
     ctx.fillText(`final ${nm.toFixed(1)} nm`, x + (x > this.w / 2 ? -12 : 12), y - 10);
   }
 
-  private drawAircraft(ac: GroundAircraft, selected: boolean): void {
+  /**
+   * Approach radar's runway view: this map with the radar's aircraft on it
+   * (positions already in this map's metres). Same symbols as the ground mode.
+   */
+  renderPlanes(planes: readonly InsetPlane[], selectedId: number | null): void {
     const ctx = this.ctx;
-    const x = this.sx(ac.x);
-    const y = this.sy(ac.y);
-    const span = (SPAN[ac.type] ?? 36) * this.scale;
-    const size = Math.max(7, span);
+    if (this.dirty) {
+      this.dirty = false;
+      this.drawStatic();
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(this.layer, 0, 0);
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.hits = [];
+    const sel = planes.find((p) => p.id === selectedId);
+    for (const p of planes) if (p !== sel) this.drawPlane(p, false);
+    if (sel) this.drawPlane(sel, true);
+  }
+
+  /** Centre on a point (m) with a given width in view (m). */
+  focus(x: number, y: number, widthM: number): void {
+    this.cx = x;
+    this.cy = y;
+    this.scale = Math.max(this.fitScale * MIN_ZOOM, Math.min(this.fitScale * MAX_ZOOM, (this.w - 2 * MARGIN) / Math.max(1, widthM)));
+    this.dirty = true;
+  }
+
+  private drawPlane(p: InsetPlane, selected: boolean): void {
+    const color = p.conflict ? C.conflict : selected ? C.selected : p.isArrival ? C.arrival : C.departure;
+    this.drawSymbol(p.id, p.x, p.y, p.heading, p.type, [p.callsign, p.tag], color, selected);
+  }
+
+  private drawAircraft(ac: GroundAircraft, selected: boolean): void {
     const color = ac.inConflict ? C.conflict : selected ? C.selected : ac.isArrival ? C.arrival : C.departure;
+    this.drawSymbol(ac.id, ac.x, ac.y, ac.heading, ac.type, [ac.callsign, statusTag(ac)], color, selected);
+  }
+
+  private drawSymbol(id: number, wx: number, wy: number, heading: number, type: string, lines: string[], color: string, selected: boolean): void {
+    const ctx = this.ctx;
+    const x = this.sx(wx);
+    const y = this.sy(wy);
+    const span = (SPAN[type] ?? 36) * this.scale;
+    const size = Math.max(7, span);
 
     ctx.save();
     ctx.translate(x, y);
-    ctx.rotate((ac.heading * Math.PI) / 180);
+    ctx.rotate((heading * Math.PI) / 180);
     ctx.fillStyle = color;
     ctx.beginPath();
     // Simple top-down airliner: fuselage, wings, tail, nose up (north) before rotation.
@@ -806,7 +864,6 @@ export class GroundView {
       ctx.strokeRect(x - size / 2 - 5, y - size / 2 - 5, size + 10, size + 10);
     }
 
-    const lines = [ac.callsign, statusTag(ac)];
     ctx.font = `11px ${FONT}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
@@ -818,7 +875,7 @@ export class GroundView {
     ctx.fillRect(bx - 3, by - 11, bw + 6, 28);
     ctx.fillStyle = color;
     lines.forEach((l, i) => ctx.fillText(l, bx, by + i * 13));
-    this.hits.push({ id: ac.id, x, y, bx, by: by - 11, bw, bh: 28 });
+    this.hits.push({ id, x, y, bx, by: by - 11, bw, bh: 28 });
   }
 }
 

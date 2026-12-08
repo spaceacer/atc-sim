@@ -151,6 +151,8 @@ export interface GroundAircraft {
   exitHold: string | null;
   /** Arrival rolling out: the runway node it will turn off at. */
   exitNode: string | null;
+  /** Turn-off speed at that exit, kt: higher for a rapid exit (absent: the right-angle exit speed). */
+  exitKt?: number;
   /** Arrival still vacating: stops at the end of its exit route by itself. */
   vacating: boolean;
   /** Runway in use for this flight (landing, lining up, taking off). */

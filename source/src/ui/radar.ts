@@ -246,6 +246,12 @@ export class Radar {
     this.manual.delete(id);
   }
 
+  /** Scope position (nm) under a screen point. */
+  toWorld(clientX: number, clientY: number): { x: number; y: number } {
+    const rect = this.canvas.getBoundingClientRect();
+    return { x: (clientX - rect.left - this.cx) / this.scale, y: -(clientY - rect.top - this.cy) / this.scale };
+  }
+
   /** True if the point is over an aircraft (for the hover cursor). */
   isOverAircraft(clientX: number, clientY: number): boolean {
     return this.pick(clientX, clientY) !== null;

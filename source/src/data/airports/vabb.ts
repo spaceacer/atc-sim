@@ -36,6 +36,28 @@ r09.intersections = [
 r14.intersections = [{ name: 'K3', remainingM: 2000, placeholder: true }];
 r32.intersections = [{ name: 'L3', remainingM: 2000, placeholder: true }];
 
+// Runway exits, from the ground-mode layout traced from the AIP aerodrome chart
+// (distances from the runway end, so they include the displaced thresholds;
+// within about 50 m). Exits leaving at about 45-55 degrees are rapid exits.
+r27.exits = [
+  { name: 'N4', distM: 633 }, { name: 'N5', distM: 951 }, { name: 'Q', distM: 1574 }, { name: 'W', distM: 1711 },
+  { name: 'N6', distM: 2138 }, { name: 'N7', distM: 2289 }, { name: 'N8', distM: 2567, rapid: true },
+  { name: 'N9', distM: 2774, rapid: true }, { name: 'N10', distM: 3105 }, { name: 'N11', distM: 3303 }, { name: 'N', distM: 3420 },
+];
+r09.exits = [
+  { name: 'N7', distM: 1155 }, { name: 'F1', distM: 1166 }, { name: 'N6', distM: 1306 }, { name: 'W', distM: 1732 },
+  { name: 'Q', distM: 1870 }, { name: 'E1', distM: 2347, rapid: true }, { name: 'N5', distM: 2493 }, { name: 'N4', distM: 2811 },
+  { name: 'N3', distM: 3184 }, { name: 'N1R', distM: 3420 },
+];
+r14.exits = [
+  { name: 'W4', distM: 1079 }, { name: 'E5', distM: 1229 }, { name: 'F', distM: 1824, rapid: true },
+  { name: 'E4', distM: 2147 }, { name: 'E3', distM: 2690 }, { name: 'W1', distM: 2828 },
+];
+r32.exits = [
+  { name: 'E4', distM: 682 }, { name: 'F', distM: 1004, rapid: true }, { name: 'E5', distM: 1599 }, { name: 'W4', distM: 1749 },
+  { name: 'E7', distM: 2217 }, { name: 'W6', distM: 2266 }, { name: 'W7', distM: 2367 }, { name: 'E8', distM: 2461 }, { name: 'E9', distM: 2731 },
+];
+
 const HALF_WIDTH = 32;
 const HALF_HEIGHT = 21;
 

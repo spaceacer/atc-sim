@@ -377,20 +377,24 @@ button:focus-visible {
   gap: 4px;
   max-height: 232px;
   overflow-y: auto;
+  gap: 3px;
 }
 
 .strip {
+  /* One line per aircraft: callsign, type, level, heading or route, speed, then the state in the free space. */
   display: grid;
-  grid-template-columns: 1fr 1fr auto;
-  column-gap: 8px;
-  row-gap: 1px;
-  padding: 5px 8px 5px 10px;
+  grid-template-columns: 7ch 6ch auto auto 3ch minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 7px;
+  padding: 3px 8px 3px 9px;
   border-left: 5px solid var(--strip-arr);
   border-radius: 3px;
   background: var(--strip-arr-bg);
-  font: 13px var(--mono);
+  font: 12.5px var(--mono);
+  line-height: 1.35;
   cursor: pointer;
   user-select: none;
+  white-space: nowrap;
 }
 
 .strip.dep {
@@ -436,7 +440,17 @@ button:focus-visible {
 .s-state {
   text-align: right;
   font-family: var(--sans);
-  font-size: 13px;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.s-cs,
+.s-type,
+.s-alt,
+.s-nav {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .s-spd {
@@ -444,9 +458,7 @@ button:focus-visible {
 }
 
 .s-exit {
-  grid-column: 1 / -1;
-  font-family: var(--sans);
-  color: var(--ink-quiet);
+  display: none; /* folded into the route column and the tooltip */
 }
 
 .strip.sel .s-type,
@@ -1639,4 +1651,284 @@ h3,
 .g-zoom button:hover {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+/* Runway view (approach radar) ------------------------------------------------ */
+
+.runway-inset {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--bezel-dark);
+  border-radius: 6px;
+  background: var(--scope-veil);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+  transition: opacity 0.15s;
+}
+
+.runway-inset[hidden] {
+  display: none;
+}
+
+/* Bottom corners sit above the floating quick-command bar. */
+.runway-inset[data-corner='br'] { right: 10px; bottom: 50px; }
+.runway-inset[data-corner='bl'] { left: 10px; bottom: 50px; }
+.runway-inset[data-corner='tr'] { right: 10px; top: 10px; }
+.runway-inset[data-corner='tl'] { left: 10px; top: 10px; }
+
+.inset-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 8px;
+  border-bottom: 1px solid var(--bezel-dark);
+  font: 600 11px var(--sans);
+  color: var(--scope-dim);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.inset-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inset-opacity {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.inset-opacity svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.inset-opacity input {
+  width: 64px;
+  height: 12px;
+  accent-color: var(--accent);
+}
+
+.inset-btn {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--scope-dim);
+  cursor: pointer;
+}
+
+.inset-btn:hover {
+  background: var(--rail-hover);
+  color: var(--scope-text);
+}
+
+.inset-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.runway-inset canvas {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: block;
+  cursor: grab;
+}
+
+#radar.picking {
+  cursor: copy;
+}
+
+/* Wind now (Settings) */
+
+.settings-row.wind-now {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+
+.wind-now input[type='number'] {
+  width: 5.5em;
+  margin: 0 4px;
+  font: inherit;
+  padding: 3px 5px;
+}
+
+/* Developer mode ---------------------------------------------------------------- */
+
+.dev-panel {
+  position: fixed;
+  inset: 56px auto auto 72px;
+  margin: 0;
+  width: min(440px, calc(100vw - 40px));
+  max-height: calc(100vh - 80px);
+  padding: 0;
+  overflow: auto;
+  z-index: 30;
+  border: 1px solid var(--bezel-dark);
+  border-radius: 8px;
+  background: var(--bezel);
+  color: var(--ink);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  font: 13px var(--sans);
+}
+
+.dev-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: var(--bezel);
+  border-bottom: 1px solid var(--bezel-dark);
+  cursor: move;
+}
+
+.dev-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.dev-note {
+  margin: 8px 12px 0;
+  color: var(--ink-quiet);
+  font-size: 12px;
+}
+
+.dev-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px 14px;
+}
+
+.dev-body fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--bezel-dark);
+  border-radius: 6px;
+}
+
+.dev-body legend {
+  padding: 0 5px;
+  font-weight: 600;
+}
+
+.dev-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.dev-row[hidden] {
+  display: none;
+}
+
+.dev-row-title {
+  min-width: 100px;
+  color: var(--ink-quiet);
+}
+
+.dev-row.forced label {
+  color: var(--warn);
+}
+
+.dev-body label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.dev-body input[type='number'] {
+  width: 6.5em;
+  font: 12px var(--mono);
+  padding: 2px 4px;
+}
+
+.dev-body select,
+.dev-body input:not([type]) {
+  font: inherit;
+  padding: 2px 4px;
+}
+
+.dev-tuning .dev-num {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.dev-tuning label.changed span,
+.dev-tuning label.changed {
+  color: var(--warn);
+}
+
+.dev-body button {
+  padding: 3px 9px;
+  border: 1px solid var(--bezel-dark);
+  border-radius: 4px;
+  background: var(--solid);
+  color: var(--on-solid);
+  font: 12px var(--sans);
+  cursor: pointer;
+}
+
+.dev-body button.danger {
+  border-color: var(--bad);
+  color: var(--bad);
+  background: transparent;
+}
+
+.dev-body button.link {
+  align-self: flex-start;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.dev-sel {
+  color: var(--ink-quiet);
+}
+
+.dev-json {
+  max-height: 160px;
+  margin: 0;
+  overflow: auto;
+  padding: 6px;
+  border-radius: 4px;
+  background: var(--scope);
+  font: 11px var(--mono);
+  color: var(--scope-dim);
+}
+
+.dev-panel .ghost {
+  padding: 4px 10px;
+  border: 1px solid var(--bezel-dark);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
 }
