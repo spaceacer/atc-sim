@@ -6,7 +6,7 @@ A browser-based air traffic control game. Vector arrivals onto the runway, seque
 
 No install, no account. It runs entirely in your browser, and works on desktop (a keyboard is recommended).
 
-**Version 0.21.1**
+**Version 0.22.0**
 
 ## Getting started
 
@@ -16,7 +16,8 @@ The game opens on a main menu. Pick an airport, your position (approach radar or
 
 **Approach radar**
 - Arrivals enter from the edges of the airspace at 4,000-8,000 ft (higher at Bengaluru, a 3,000 ft field). You vector, descend and clear them to land.
-- Departures wait at their runway until you line them up and clear them for takeoff, then must leave through the right exit fix, high enough.
+- Departures wait at their runway until you line them up and clear them for takeoff, then must leave through the right exit gate, high enough.
+- Real navigation data at Mumbai and Bengaluru: VORs and waypoints from the AIP India, and arrivals and departures coming and going on the tracks of real en-route fixes.
 - Wind shifts slowly and decides which runways are in use.
 - Maps: **Mumbai (VABB)** with its crossing runways 09/27 and 14/32, **Bengaluru (VOBL)** with its parallel runways 09L/27R and 09R/27L, and a single-runway practice field.
 - A **runway view** in the corner of the radar zooms in on the runways: departures lined up, landings rolling out and turning off at high-speed or right-angle exits. It has its own opacity slider.
@@ -34,14 +35,14 @@ Click an aircraft (its blip, label or strip), then use the buttons over the scop
 | --- | --- |
 | `C 240` | Turn to heading 240 |
 | `C 3` | Climb or descend to 3,000 ft |
-| `C PUNE` | Fly direct to a fix |
+| `C OPAKA` | Fly direct to a fix (real waypoints and VORs, e.g. `C NMB`) |
 | `S 210` | Speed 210 kt |
 | `L 27` | Cleared to land runway 27 |
 | `W` / `T` / `TI` | Line up and wait / cleared for takeoff / immediate takeoff |
 | `H` / `H N4` | Hold / departure to intersection holding point N4 |
 | `A` | Go around, cancel a line-up or abort a takeoff |
 
-Commands can be chained on one line, e.g. `IGO451 C PUNE C 11 T`.
+Commands can be chained on one line, e.g. `IGO451 C OPAKA C 11 T`.
 Ground mode uses `PUSH E`, `TAXI A5`, `HOLD`, `CONT` and `CROSS`.
 
 ## Scoring

@@ -619,7 +619,10 @@ export class Radar {
     ctx.font = `10px ${FONT}`;
     ctx.textBaseline = 'middle';
     this.collectingStatic = true;
-    for (const f of this.airport.fixes) this.drawFix(ctx, f, f.kind === 'exit' ? COLORS.exit : COLORS.fix);
+    for (const f of this.airport.fixes) {
+      if (f.sameAs) continue; // drawn as the navaid it sits on
+      this.drawFix(ctx, f, f.kind === 'exit' ? COLORS.exit : COLORS.fix);
+    }
     this.collectingStatic = false;
 
     // Scale bar, bottom left inside the boundary.
@@ -657,8 +660,29 @@ export class Radar {
       ctx.lineTo(x - 5, y + 4);
       ctx.closePath();
       ctx.stroke();
+    } else if (f.kind === 'vor') {
+      // VOR: hexagon with a centre dot, as on charts.
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI / 3) * i;
+        const px = x + 5.5 * Math.cos(a);
+        const py = y + 5.5 * Math.sin(a);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+      ctx.fillRect(x - 1, y - 1, 2, 2);
+    } else if (f.kind === 'ndb') {
+      // NDB: circle with a centre dot.
+      ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillRect(x - 1, y - 1, 2, 2);
+    } else if (f.source !== 'real') {
+      // Generated visual reference point (not published): a small open circle, so it never passes for a real fix.
+      ctx.arc(x, y, 3, 0, Math.PI * 2);
+      ctx.stroke();
     } else {
-      // Four-point star, like ATC-SIM.
+      // Real waypoint: four-point star, like ATC-SIM.
       ctx.moveTo(x, y - 5);
       ctx.lineTo(x + 1.5, y - 1.5);
       ctx.lineTo(x + 5, y);
@@ -677,7 +701,8 @@ export class Radar {
     let lx = x + 13;
     let ly = y;
     ctx.textAlign = 'left';
-    if (f.x >= hw - 0.01) lx = x - 13 - labelW;
+    // On the east edge, or close enough that the name would run past it: name on the left.
+    if (f.x >= hw - 0.01 || lx + labelW > this.sx(hw) - 2) lx = x - 13 - labelW;
     if (f.y >= hh - 0.01) {
       lx = x - labelW / 2;
       ly = y + 16;
@@ -686,7 +711,11 @@ export class Radar {
       lx = x - labelW / 2;
       ly = y - 15;
     }
+    // Generated reference points get a fainter name than published fixes.
+    const faint = f.kind !== 'exit' && f.source !== 'real';
+    if (faint) ctx.globalAlpha = 0.65;
     ctx.fillText(f.name, lx, ly);
+    if (faint) ctx.globalAlpha = 1;
     if (this.collectingStatic) this.staticRects.push({ x: lx - 1, y: ly - 7, w: labelW + 2, h: 14 });
   }
 

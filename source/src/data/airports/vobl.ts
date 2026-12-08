@@ -10,14 +10,17 @@
 // (ICAO Doc 4444 6.7.3, at least 1,035 m), so two aircraft established on
 // the two localizers need no separation from each other.
 //
-// Fixes are NOT real navigation data. Interior fixes sit over real towns
-// (Doddaballapur, Chikkaballapur, Hoskote, Yelahanka, Nelamangala, Kolar);
-// exit fixes are invented names in the real directions of the main routes.
+// Navigation data is real where it exists (src/data/nav/): the VORs and
+// waypoints inside the airspace come from the AIP India, and departures leave
+// (and arrivals come in) through gates on the boundary toward real en-route
+// fixes. The town fixes below (Doddaballapur, Chikkaballapur, Hoskote,
+// Yelahanka, Nelamangala, Kolar) are generated visual reference points.
 // Runway exits are PLACEHOLDERS (names and positions estimated) until the
 // AIP aerodrome chart (AD 2 VOBL) is available.
 
 import type { Airport, RunwayExit } from '../../engine/types.js';
 import { fixAt, runwayPair, type LatLon } from '../geo.js';
+import { buildAirspaceNav } from '../nav/index.js';
 
 const ARP: LatLon = { lat: 13.1979, lon: 77.706299 };
 
@@ -43,6 +46,19 @@ r27L.exits = exits('D');
 const HALF_WIDTH = 32;
 const HALF_HEIGHT = 21;
 
+const NAV = buildAirspaceNav(ARP, { halfWidth: HALF_WIDTH, halfHeight: HALF_HEIGHT }, {
+  icao: 'VOBL',
+  // Generated visual reference points over real towns (not published fixes).
+  generated: [
+    fixAt(ARP, 'DODBL', { lat: 13.2924, lon: 77.5385 }), // Doddaballapur
+    fixAt(ARP, 'CHKBL', { lat: 13.4355, lon: 77.7315 }), // Chikkaballapur
+    fixAt(ARP, 'HOSKT', { lat: 13.0707, lon: 77.7982 }), // Hoskote
+    fixAt(ARP, 'YLHKA', { lat: 13.1007, lon: 77.5963 }), // Yelahanka
+    fixAt(ARP, 'NLMGL', { lat: 13.0977, lon: 77.3934 }), // Nelamangala
+    fixAt(ARP, 'KOLAR', { lat: 13.1362, lon: 78.1292 }), // Kolar
+  ],
+});
+
 export const VOBL: Airport = {
   icao: 'VOBL',
   name: 'Kempegowda Intl',
@@ -60,21 +76,7 @@ export const VOBL: Airport = {
     B77W: 3, B788: 4, B789: 3, A333: 1, A359: 3,
   },
   airlines: ['IGO', 'IGO', 'IGO', 'IGO', 'AIC', 'AIC', 'AXB', 'AKJ', 'AKJ', 'SEJ', 'UAE', 'QTR', 'ETD', 'SIA', 'BAW', 'DLH', 'AFR'],
-  fixes: [
-    // Interior fixes over real towns.
-    fixAt(ARP, 'DODBL', { lat: 13.2924, lon: 77.5385 }), // Doddaballapur
-    fixAt(ARP, 'CHKBL', { lat: 13.4355, lon: 77.7315 }), // Chikkaballapur
-    fixAt(ARP, 'HOSKT', { lat: 13.0707, lon: 77.7982 }), // Hoskote
-    fixAt(ARP, 'YLHKA', { lat: 13.1007, lon: 77.5963 }), // Yelahanka
-    fixAt(ARP, 'NLMGL', { lat: 13.0977, lon: 77.3934 }), // Nelamangala
-    fixAt(ARP, 'KOLAR', { lat: 13.1362, lon: 78.1292 }), // Kolar
-    // Exit fixes on the boundary (invented names, real directions).
-    { name: 'HYDRA', x: 6, y: HALF_HEIGHT, kind: 'exit' }, // north: Hyderabad, Delhi
-    { name: 'PUTAP', x: 26, y: HALF_HEIGHT, kind: 'exit' }, // northeast: Kolkata
-    { name: 'CHENA', x: HALF_WIDTH, y: -6, kind: 'exit' }, // east: Chennai, Southeast Asia
-    { name: 'HOSUR', x: 10, y: -HALF_HEIGHT, kind: 'exit' }, // south: Kochi, Sri Lanka
-    { name: 'MYSRU', x: -18, y: -HALF_HEIGHT, kind: 'exit' }, // southwest: Mysuru
-    { name: 'MANGL', x: -HALF_WIDTH, y: -2, kind: 'exit' }, // west: Mangaluru, the Gulf
-    { name: 'TUMKR', x: -HALF_WIDTH, y: 14, kind: 'exit' }, // northwest: Mumbai, Europe
-  ],
+  fixes: NAV.fixes,
+  entryGates: NAV.entryGates,
+  navDataSources: NAV.sources,
 };
