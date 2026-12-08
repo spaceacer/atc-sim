@@ -14,10 +14,13 @@ import { Menu, type MenuStart } from './menu.js';
 import { PRESETS, matchPreset } from './presets.js';
 import { applyTheme } from './theme.js';
 import { initAnalytics, minutesBucket, scoreBucket, track } from './analytics.js';
+import { RunwayInset, type InsetOptions } from './runwayInset.js';
+import { DevPanel } from './devPanel.js';
 import {
   beep,
   buildSettingsDialog,
   loadSettings,
+  saveSettings,
   optionsFor,
   radarDisplayFor,
   trafficFor,
@@ -71,6 +74,45 @@ buildDialTicks();
 let sim = new Simulation(makeScenario(seed, map.id, traffic, weather, options));
 let radar = new Radar(canvas, map.airport, radarDisplayFor(settings));
 if (map.id === 'vabb') radar.setGroundOverlay(groundAirportFor(map.id));
+/** Ground layout for the runway view, where the airport has one drawn (Mumbai). */
+const groundFor = (m: MapInfo) => (m.modes.includes('ground') && m.id !== 'xdem' ? groundAirportFor(m.id) : null);
+const insetOptions = (s: Settings): InsetOptions => ({
+  visible: s.runwayView,
+  corner: s.runwayViewCorner,
+  size: s.runwayViewSize,
+  opacity: s.runwayViewOpacity,
+});
+const inset = new RunwayInset(canvas.parentElement as HTMLElement, map.airport, groundFor(map), insetOptions(settings), {
+  select: (id) => select(id),
+  changed: (o) => {
+    settings = { ...settings, runwayView: o.visible, runwayViewCorner: o.corner, runwayViewSize: o.size, runwayViewOpacity: o.opacity };
+    saveSettings(settings);
+    if (!o.visible) log('Runway view hidden. Settings > Runway view brings it back.');
+  },
+});
+/** Developer mode: a click on the scope goes here instead of selecting. */
+let pickCb: ((p: { x: number; y: number }) => void) | null = null;
+const devPanel = new DevPanel({
+  sim: () => sim,
+  selected: () => sim.getState().aircraft.find((a) => a.id === selectedId),
+  command: (cmd) => {
+    sim.command(cmd);
+    handleEvents(sim.drainEvents());
+    lastPanelUpdate = 0;
+  },
+  setSpeed: (x) => setSpeed(x),
+  armPick: (cb) => {
+    pickCb = cb;
+    canvas.classList.toggle('picking', cb !== null);
+    if (cb) log('Developer mode: click a point on the scope.');
+  },
+});
+const devBtn = $<HTMLButtonElement>('dev-btn');
+devBtn.hidden = !settings.developerMode;
+devBtn.addEventListener('click', () => {
+  devPanel.toggle();
+  devBtn.setAttribute('aria-pressed', String(devPanel.open));
+});
 const strips = new Strips($('arrivals'), $('departures'), $('arr-count'), $('dep-count'), (id) => select(id));
 
 let selectedId: number | null = null;
@@ -155,6 +197,8 @@ function tick(now: number): void {
     }
   }
   radar.render(state, prev, alpha, selectedId, shownTrails);
+  inset.render(state, selectedId, now);
+  devPanel.update(now);
   updatePanel(now);
 }
 
@@ -375,10 +419,15 @@ function handleEvents(events: SimEvent[]): void {
         break;
       }
       case 'touchdown':
-        log(`${e.callsign} touched down runway ${e.runway}`);
+        log(`${e.callsign} touched down runway ${e.runway}${e.exit ? `, expecting to vacate at ${e.exit}` : ''}`);
         break;
       case 'landed':
-        log(`${e.callsign} stopped on runway ${e.runway}, landing complete`, 'ok');
+        log(
+          e.exit
+            ? `${e.callsign} vacated runway ${e.runway} at ${e.exit}, ${e.speedKt} kt, landing complete`
+            : `${e.callsign} stopped on runway ${e.runway}, landing complete`,
+          'ok',
+        );
         flashScore($('score-box'), 'good');
         dropSelectionIfGone();
         break;
@@ -464,6 +513,14 @@ function select(id: number | null): void {
 let dragging: { id: number; x: number; y: number } | null = null;
 
 canvas.addEventListener('pointerdown', (ev) => {
+  if (pickCb) {
+    const cb = pickCb;
+    pickCb = null;
+    canvas.classList.remove('picking');
+    cb(radar.toWorld(ev.clientX, ev.clientY));
+    ev.preventDefault();
+    return;
+  }
   select(radar.pick(ev.clientX, ev.clientY));
   const label = radar.labelAt(ev.clientX, ev.clientY);
   if (label !== null) {
@@ -749,9 +806,24 @@ buildSettingsDialog(
     applyTheme(settings.theme);
     lastQuickKey = '';
     radar.setDisplay(radarDisplayFor(settings));
+    inset.setOptions(insetOptions(settings));
+    devBtn.hidden = !settings.developerMode;
+    if (!settings.developerMode && devPanel.open) devPanel.close();
     trailLength = trailLengthFor(settings);
     if (trailLength === 0) trails.clear();
     groundApp?.refresh();
+  },
+  {
+    get: () => {
+      if (mode !== 'approach' || !inSession) return null;
+      const w = sim.getState().wind;
+      return { direction: w.direction, speed: w.speed, held: sim.getTuning().windFrozen, variable: sim.scenario.weather.variable };
+    },
+    set: (direction, speed, hold) => {
+      sim.command({ type: 'setWind', callsign: '', direction, speed, hold });
+      handleEvents(sim.drainEvents());
+      lastPanelUpdate = 0;
+    },
   },
 );
 for (const id of ['settings', 'g-settings']) {
@@ -795,7 +867,11 @@ function startGame(file?: SessionFile): void {
     sim = new Simulation(makeScenario(seed, map.id, traffic, weather, options));
   }
   radar = new Radar(canvas, map.airport, radarDisplayFor(settings));
-if (map.id === 'vabb') radar.setGroundOverlay(groundAirportFor(map.id));
+  if (map.id === 'vabb') radar.setGroundOverlay(groundAirportFor(map.id));
+  inset.setAirport(map.airport, groundFor(map));
+  inset.setOptions(insetOptions(settings));
+  devPanel.reset();
+  pickCb = null;
   selectedId = null;
   prev.clear();
   trails.clear();

@@ -10,6 +10,12 @@ export const MIN_VERTICAL_FT = 1000;
 export interface SeparationMinima {
   lateralNm: number;
   verticalFt: number;
+  /**
+   * Runway end pairs ("27L|27R", sorted) whose established approaches are
+   * independent (parallel runways far enough apart): two aircraft on those
+   * localizers need no separation from each other.
+   */
+  independentRunways?: ReadonlySet<string>;
 }
 export const DEFAULT_MINIMA: SeparationMinima = { lateralNm: MIN_LATERAL_NM, verticalFt: MIN_VERTICAL_FT };
 /**
@@ -29,11 +35,18 @@ export const FINAL_REDUCTION_NM = 0.5;
 
 /** Minima that apply to this pair: reduced, lateral only, for two arrivals on the same final. */
 export function pairMinima(a: Aircraft, b: Aircraft, minima: SeparationMinima): SeparationMinima {
-  if (a.lateralMode === 'localizer' && b.lateralMode === 'localizer' && a.runway !== null && a.runway === b.runway) {
-    return { lateralNm: Math.max(1, minima.lateralNm - FINAL_REDUCTION_NM), verticalFt: Infinity };
+  if (a.lateralMode === 'localizer' && b.lateralMode === 'localizer' && a.runway !== null && b.runway !== null) {
+    if (a.runway === b.runway) {
+      return { lateralNm: Math.max(1, minima.lateralNm - FINAL_REDUCTION_NM), verticalFt: Infinity };
+    }
+    const key = a.runway < b.runway ? `${a.runway}|${b.runway}` : `${b.runway}|${a.runway}`;
+    if (minima.independentRunways?.has(key)) return NO_MINIMA;
   }
   return minima;
 }
+
+/** Independent parallel approaches: never a conflict. */
+const NO_MINIMA: SeparationMinima = { lateralNm: 0, verticalFt: 0 };
 
 export interface SeparationLoss {
   a: Aircraft;

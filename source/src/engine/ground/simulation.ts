@@ -44,6 +44,9 @@ const CONNECTOR_KT = 15;
 const PUSH_KT = 3;
 const LINEUP_KT = 8;
 const EXIT_KT = 15;
+/** Turn-off speed on a rapid exit taxiway (one leaving the runway at 60 degrees or less), kt. */
+export const RAPID_EXIT_KT = 40;
+const RAPID_EXIT_DEG = 60;
 /** Landing aircraft brake to this, then keep it until they need to slow for their exit. */
 const RUNWAY_TAXI_KT = 30;
 /** The tower lines a departure up behind landing traffic once it is this far down the runway, m. */
@@ -746,8 +749,10 @@ export class GroundSimulation {
     if (ac.runwayDist >= TOUCHDOWN_M) {
       // Brake to runway taxi speed, and harder only if needed to make the exit at exit speed.
       const a = perf.rolloutDecel * KT;
-      const curve = Math.sqrt((EXIT_KT * KT) ** 2 + 2 * a * Math.max(0, exitAt - ac.runwayDist)) / KT;
-      ac.speed = Math.max(EXIT_KT, Math.min(Math.max(RUNWAY_TAXI_KT, ac.speed - perf.rolloutDecel * GROUND_DT), curve));
+      const exitKt = ac.exitKt ?? EXIT_KT;
+      const curve = Math.sqrt((exitKt * KT) ** 2 + 2 * a * Math.max(0, exitAt - ac.runwayDist)) / KT;
+      ac.speed = Math.max(exitKt, Math.min(Math.max(RUNWAY_TAXI_KT, ac.speed - perf.rolloutDecel * GROUND_DT), curve));
+      ac.speed = Math.min(ac.speed, v0);
     }
     const step = ((v0 + ac.speed) / 2) * KT * GROUND_DT;
     if (ac.runwayDist + step < exitAt) {
@@ -764,7 +769,7 @@ export class GroundSimulation {
     ac.next = hold;
     ac.route = [clear];
     ac.progress = 0;
-    ac.speed = Math.min(ac.speed, EXIT_KT);
+    ac.speed = Math.min(ac.speed, ac.exitKt ?? EXIT_KT);
     ac.heading = bearing(this.graph.node(ac.exitNode!), this.graph.node(hold));
     ac.crossingCleared = true; // leaving the runway, not entering it
     this.place(ac);
@@ -947,9 +952,17 @@ export class GroundSimulation {
   private chooseExit(ac: GroundAircraft, rwy: GroundRunwayEnd): string {
     const perf = performanceOf(ac);
     const vt = perf.touchdownSpeed * KT;
-    const ve = EXIT_KT * KT;
     const a = perf.rolloutDecel * KT;
-    const need = TOUCHDOWN_M + (vt * vt - ve * ve) / (2 * a);
+    const needFor = (kt: number) => TOUCHDOWN_M + (vt * vt - (kt * KT) ** 2) / (2 * a);
+    const h = (rwy.heading * Math.PI) / 180;
+    // A rapid exit leaves the runway forward at a shallow angle; it is taken at RAPID_EXIT_KT.
+    const exitKt = (node: string, hold: string): number => {
+      const p = this.graph.node(node);
+      const q = this.graph.node(hold);
+      const d = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+      const cos = ((q.x - p.x) * Math.sin(h) + (q.y - p.y) * Math.cos(h)) / d;
+      return cos >= Math.cos((RAPID_EXIT_DEG * Math.PI) / 180) ? RAPID_EXIT_KT : EXIT_KT;
+    };
     const standSide = this.sideOf(rwy, this.graph.node(ac.stand));
     const exits = [...this.graph.nodes.values()]
       .filter((n) => n.onRunway && !n.crossing)
@@ -962,12 +975,13 @@ export class GroundSimulation {
     // Prefer the stand's side; any side otherwise; the far end as the last resort.
     for (const sameSide of [true, false]) {
       for (const e of exits) {
-        if (e.s < need) continue;
-        const h = holds(e.n.id).find((h) => !sameSide || this.sideOf(rwy, this.graph.node(h.to)) === standSide);
-        if (h) {
-          ac.exitHold = h.to;
-          return e.n.id;
-        }
+        const hd = holds(e.n.id).find((hn) => !sameSide || this.sideOf(rwy, this.graph.node(hn.to)) === standSide);
+        if (!hd) continue;
+        const kt = exitKt(e.n.id, hd.to);
+        if (e.s < needFor(kt)) continue;
+        ac.exitHold = hd.to;
+        ac.exitKt = kt;
+        return e.n.id;
       }
     }
     const last = (exits.length > 0 ? exits[exits.length - 1] : { n: this.graph.node(rwy.lineupNode) }).n.id;

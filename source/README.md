@@ -6,23 +6,24 @@ Two modes: **Approach radar** (vector, sequence and clear arrivals and
 departures) and **Ground** (push back, taxi and hold aircraft at Mumbai or on a practice
 airport while the tower and the airborne traffic run automatically).
 
-**Version 0.19.0.** The project follows Semantic Versioning (`MAJOR.MINOR.PATCH`);
+**Version 0.20.0.** The project follows Semantic Versioning (`MAJOR.MINOR.PATCH`);
 what changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 In the approach mode, arrivals enter from any edge of a rectangular airspace at
-4,000-8,000 ft; departures wait at their runway until the controller lines
+4,000-8,000 ft above a sea-level field; departures wait at their runway until the controller lines
 them up or clears them for takeoff, and must leave through an assigned exit
 fix, high enough. Wind shifts slowly and decides which runways are in use.
 Nothing happens on the controller's behalf: a human or an AI issues every
 clearance.
 
 Maps: **Mumbai CSMIA (VABB)** with its real crossing runways 09/27 and 14/32,
-and a single-runway practice field.
+**Bengaluru Kempegowda (VOBL)** with its two parallel runways 09L/27R and
+09R/27L (approach radar only), and a single-runway practice field.
 
 ## Play
 
 **No install:** play at <https://spaceacer.github.io/atc-sim/>, or double-click
-`ATC-Sim-0.19.0.html` (everything is inside that one file).
+`ATC-Sim-0.20.0.html` (everything is inside that one file).
 
 The game opens on the **main menu**: pick the airport, the position
 (**Approach radar** or **Ground**, where the airport offers it) and the
@@ -38,6 +39,13 @@ the breakdown; it flashes green when points are won and red after a penalty) and
 the right shows the clock and wind, then the arrival and departure strips,
 messages and the command help; the **speed slider** (pause, 1× to 16×, Max)
 sits at its foot.
+
+The **runway view** in a corner of the scope (bottom right by default) is a
+zoomed-in map of the runways: departures holding and lined up, takeoff rolls,
+landings rolling out with their speed and the exit they will take. At Mumbai it
+is the ground mode's own map. Scroll to zoom, drag to pan, double-click to reset,
+click an aircraft to select it; the slider in its title bar sets its opacity.
+Settings > Runway view moves it to another corner or resizes it.
 
 Data blocks place themselves around their aircraft to avoid other blocks,
 aircraft, runways and fixes, with a thin line to the blip when moved away.
@@ -90,6 +98,15 @@ runway heading until 500 ft.
   are below 1,000 ft above the field are the tower's business and are not counted.
   Two arrivals established on the same final are sequenced in trail instead: only
   the lateral minimum applies, reduced by 0.5 nm (2.5 nm at the default 3 nm).
+- **Crossing runways** (FAA JO 7110.65 3-9-8, 3-10-4; ICAO Doc 4444 7.9-7.10):
+  a crossing runway is blocked only by traffic on the intersection or still to
+  go through it (cleared for takeoff and not yet past it, landing and not yet
+  past it). A departure lined up and waiting away from the intersection does not
+  block it: line up (`W`) on 14 while an arrival lands on 27; `T 14` waits until
+  the landing aircraft is past the intersection. The same strip, either
+  direction, is blocked by anything on it.
+- **Traffic information:** line-up and takeoff clearances name an arrival within
+  6 nm of the same or a crossing runway; landing clearances name traffic on it.
 - **Runway conflicts:** the runway is judged by runway rules, not by distance in
   the air. An arrival that is cleared for or established on an approach and is
   2.5 nm or less from the threshold while the runway (or one crossing it) is
@@ -98,11 +115,18 @@ runway heading until 500 ft.
   per pair). The pilot still goes around at the threshold if the runway is not
   clear by then (-5). A departure is safe once airborne; sending one off, or
   lining one up, with an arrival close in is what causes it.
-- **Runways:** one aircraft at a time on a runway and on any runway crossing it
-  (09/27 and 14/32 cross at Mumbai). An arrival reaching an occupied runway goes
-  around. A landing aircraft rolls out along the runway, braking at its type's
-  rate, until it stops; it occupies the runway (and any runway crossing it)
-  all that time, then leaves the scope. The landing scores when it stops.
+- **Runways:** one aircraft at a time on a runway (09/27 and 14/32 cross at
+  Mumbai; see crossing runways above). An arrival reaching an occupied runway
+  goes around. A landing aircraft brakes at its type's rate to 30 kt, then only
+  as needed, and turns off at the first exit it can make: a rapid exit at 40 kt,
+  a right-angle exit at 15 kt. It occupies the runway until it turns off, then
+  leaves the scope; the landing scores then. (The practice field has no exits:
+  aircraft stop on the runway and leave.) Mumbai's exits are traced from the AIP
+  chart; Bengaluru's are placeholders.
+- **Parallel runways (Bengaluru):** 09L/27R and 09R/27L are 1.9 km apart, so
+  two aircraft established on their localizers need no separation from each
+  other (independent parallel approaches, at least 1,035 m apart); until they
+  are established the normal minima apply.
 - **Runway 32 has no ILS** (Mumbai's 09, 27 and 14 do): no centreline is
   drawn, and `L 32` is a visual approach; the pilot joins and lands by himself
   once you point him at the runway, within the usual limits.
@@ -128,14 +152,14 @@ runway heading until 500 ft.
 - **Approaches:** an aircraft cleared with `I` or `L` that reaches the runway
   without lining up goes around (and, with the separate-clearance rule, one on
   final without a landing clearance by the set distance). The strip shows
-  *Cleared to land 27*, *Final 27, cleared*, *Rolling out 27*, or with the rule
-  *Intercept 27* and *Final 27, land?*.
+  *Cleared 27*, *Final 27 ✓*, *Landed 27 > N8* (rolling out to exit N8), or with
+  the rule *Intercept 27* and *Final 27 land?*.
 - **Conflict alerts:** every 2 s each airborne pair is projected 60 s ahead on
   its current heading, speed and climb or descent. A predicted loss turns both
   aircraft orange and logs an alert; an actual loss is red. Alerts do not cost
   points.
 
-Scoring: landing +10 (when the aircraft stops), good departure +10, separation
+Scoring: landing +10 (when the aircraft turns off the runway, or stops where there are no exits), good departure +10, separation
 loss -20 (per pair, when it starts), go-around -5, departure leaving wrongly
 -10, arrival leaving the airspace -10. Values live in `src/engine/rules/scoring.ts`.
 
@@ -167,10 +191,39 @@ choices are remembered in the browser when it allows storage.
   selected one only; 24 s, 1 min or 2 min; coloured by altitude, as on
   Flightradar24, or grey dots; the altitude legend shows only while a coloured
   trail is on the scope), heading line (off, 10 s default, 20 s, 30 s, 1 min, 2 min), range rings every 10 nm, fix names.
+- **Wind now:** set the wind direction and speed at once, and hold it there
+  (stop it shifting). The main menu also sets the starting wind direction and
+  speed, or leaves them random.
+- **Runway view:** on or off, corner, size, opacity.
 - **Assistance:** conflict alerts on or off, pause on a separation loss or a
   go-around, sound alerts, and **helper buttons** (both modes): turn them off
   to type every instruction yourself (ground mode keeps the button for
-  clicking a route).
+  clicking a route); **developer mode**.
+
+## Developer mode
+
+Turn it on in Settings > Assistance, then press **Dev** on the left rail of the
+approach radar. The panel floats over the scope (drag its title) and the game
+keeps running. It changes, at once:
+
+- **Session:** score, wind (and holding it), the runways in use (forced, or back
+  to the wind's choice), sim speed from 0.25x to 128x.
+- **Selected aircraft:** position, altitude, heading and speed (or move it with a
+  click on the scope), remove it, and see its whole state as JSON.
+- **Add aircraft:** any type; arrivals where you click on the scope, departures
+  holding short of a chosen runway with a chosen exit fix.
+- **Rules:** separation minima, conflict look-ahead, independent parallel
+  approaches, separate landing clearance, line-up and vacate times, V1 margin,
+  line-up-behind distance, crossing-runway clearance, runway alert and conflict
+  distances, exit speeds, traffic information range, tailwind limits, wake
+  turbulence times, every score value, aircraft performance multipliers (turn,
+  climb, descent, acceleration, takeoff, braking), pausing or speeding up traffic.
+
+Changed values turn amber; *Reset all rules to normal* puts them back. Every
+change is a logged session command (`setWind`, `devTune`, `devScore`,
+`devSpawn`, `devEdit`, `devRemove`), so a saved session replays exactly. A
+scenario file can also start with any of them set, under `options.dev` (names in
+`src/engine/tuning.ts`).
 
 ## Ground mode
 
@@ -289,7 +342,7 @@ every command with its tick. **Load saved session or scenario** (main menu) repl
 to the saved moment (paused), reproducing the exact state. A scenario file is the same
 format with no commands; examples are in `scenarios/`. Files record the simulator version that saved them
 (`appVersion`). Saving does not work inside the hosted claude.ai
-page (downloads are blocked there); use `ATC-Sim-0.19.0.html` or `npm run dev`.
+page (downloads are blocked there); use `ATC-Sim-0.20.0.html` or `npm run dev`.
 
 ## Python and AI training
 
@@ -377,6 +430,7 @@ src/
     airspace/      runways and wind limits, direct-to/routes, holding, approach and landing
     traffic/       seeded arrival and departure spawner
     rules/         separation, conflict prediction, scoring
+    tuning.ts      every rule and number developer mode can change (defaults = the normal game)
     weather.ts     seeded wind random walk (own PRNG stream)
     rng.ts         seeded PRNG, the only randomness in the engine
     hash.ts        state hash for determinism checks
@@ -384,7 +438,8 @@ src/
   ai/              observation encoder, action decoder, episode env, Python bridge
   commands/        text parsers: "IGO12 C PUNE C 11 T", ground "IGO12 TAXI A5 VIA A"
   data/            maps (airports/), ground layouts (ground/), lat/lon projection, traffic presets, session files
-  ui/              canvas radar, strips, settings, panel, fixed-timestep loop; ground/ for the ground mode
+  ui/              canvas radar, strips, settings, panel, fixed-timestep loop, runway view
+                   (runwayInset.ts), developer panel (devPanel.ts); ground/ for the ground mode
 tools/             headless runner, replay tool, naive demo controller, standalone build
 scenarios/         example scenario files
 python/atc_sim/    Python client, Gymnasium envs, rule-based baseline

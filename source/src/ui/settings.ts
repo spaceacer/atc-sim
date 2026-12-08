@@ -8,6 +8,21 @@
 import type { ScenarioOptions, TrafficProfile, WeatherProfile, WindStrength } from '../engine/index.js';
 import { DEFAULT_DISPLAY, type RadarDisplay } from './radar.js';
 import { DEFAULT_THEME, THEMES, type ThemeId } from './theme.js';
+import type { InsetCorner, InsetSize } from './runwayInset.js';
+
+export const WIND_DIRECTIONS: readonly Choice[] = [
+  ['-1', 'Random'],
+  ...Array.from({ length: 36 }, (_, i) => {
+    const d = (i + 1) * 10;
+    const name = ['north', 'east', 'south', 'west'][Math.round(d / 90) % 4];
+    return [String(d), `${String(d).padStart(3, '0')}°${d % 90 === 0 ? ` (from the ${name})` : ''}`] as const;
+  }),
+];
+export const WIND_SPEEDS: readonly Choice[] = [
+  ['-1', 'Random (by strength)'],
+  ...[0, 3, 5, 8, 10, 12, 15, 18, 20, 25, 30, 35, 40].map((k) => [String(k), k === 0 ? 'Calm' : `${k} kt`] as const),
+];
+const OPACITIES: readonly Choice[] = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].map((o) => [String(o), `${Math.round(o * 100)}%`] as const);
 
 export interface Settings {
   theme: ThemeId;
@@ -26,6 +41,15 @@ export interface Settings {
   heavies: 'none' | 'fewer' | 'normal' | 'more';
   wind: 'variable' | 'fixed';
   windStrength: WindStrength;
+  /** Starting wind direction and speed; -1 = random. */
+  windDirection: number;
+  windSpeed: number;
+
+  runwayView: boolean;
+  runwayViewCorner: InsetCorner;
+  runwayViewSize: InsetSize;
+  runwayViewOpacity: number;
+  developerMode: boolean;
 
   lateralNm: number;
   verticalFt: number;
@@ -55,6 +79,13 @@ export const DEFAULT_SETTINGS: Settings = {
   heavies: 'normal',
   wind: 'variable',
   windStrength: 'moderate',
+  windDirection: -1,
+  windSpeed: -1,
+  runwayView: true,
+  runwayViewCorner: 'br',
+  runwayViewSize: 'medium',
+  runwayViewOpacity: 0.9,
+  developerMode: false,
   lateralNm: 3,
   verticalFt: 1000,
   separateLanding: false,
@@ -108,6 +139,17 @@ const GROUPS: readonly Group[] = [
     ],
   },
   {
+    title: 'Runway view',
+    when: 'Applies now.',
+    inGame: true,
+    fields: [
+      { key: 'runwayView', label: 'Show the runway view', hint: 'A zoomed-in map of the runways in a corner of the radar: departures holding and lined up, landings rolling out and turning off. Scroll to zoom, drag to pan, click an aircraft to select it.' },
+      { key: 'runwayViewCorner', label: 'Corner', choices: [['br', 'Bottom right'], ['bl', 'Bottom left'], ['tr', 'Top right'], ['tl', 'Top left']] },
+      { key: 'runwayViewSize', label: 'Size', choices: [['small', 'Small (280 × 170)'], ['medium', 'Medium (360 × 220)'], ['large', 'Large (480 × 290)']] },
+      { key: 'runwayViewOpacity', label: 'Opacity', choices: OPACITIES, hint: 'Also on the slider in the runway view\'s title bar.' },
+    ],
+  },
+  {
     title: 'Traffic and weather',
     when: 'Applies from the next session.',
     inGame: false,
@@ -118,6 +160,8 @@ const GROUPS: readonly Group[] = [
       { key: 'heavies', label: 'Heavies', choices: SHARES },
       { key: 'wind', label: 'Wind', choices: [['variable', 'Shifts during the session'], ['fixed', 'Fixed']] },
       { key: 'windStrength', label: 'Wind strength', choices: [['calm', 'Calm'], ['light', 'Light'], ['moderate', 'Moderate'], ['strong', 'Strong']] },
+      { key: 'windDirection', label: 'Starting wind from', choices: WIND_DIRECTIONS, hint: 'The wind can also be changed during a session: Settings > Wind now.' },
+      { key: 'windSpeed', label: 'Starting wind speed', choices: WIND_SPEEDS },
     ],
   },
   {
@@ -148,6 +192,11 @@ const GROUPS: readonly Group[] = [
         key: 'quickButtons',
         label: 'Helper buttons (both modes)',
         hint: 'Off: type every instruction yourself. Ground mode keeps the button for clicking a route on the map.',
+      },
+      {
+        key: 'developerMode',
+        label: 'Developer mode',
+        hint: 'Adds a Dev button to the approach radar: change rules, timings, scoring and aircraft performance, add, move or remove aircraft, force runways. Changes are saved with the session, so replays stay exact.',
       },
     ],
   },
@@ -226,7 +275,10 @@ export function trafficFor(level: TrafficProfile, s: Settings): TrafficProfile {
 }
 
 export function weatherFor(s: Settings): WeatherProfile {
-  return { variable: s.wind === 'variable', strength: s.windStrength };
+  const w: WeatherProfile = { variable: s.wind === 'variable', strength: s.windStrength };
+  if (s.windDirection >= 0) w.initialDirection = s.windDirection;
+  if (s.windSpeed >= 0) w.initialSpeed = s.windSpeed;
+  return w;
 }
 
 export function optionsFor(s: Settings): ScenarioOptions | undefined {
@@ -261,10 +313,18 @@ export function trailLengthFor(s: Settings): number {
 // ---------------------------------------------------------------------------
 // Dialog
 
+/** The in-game "Wind now" controls (approach radar only). */
+export interface WindHooks {
+  /** Current wind and whether it is held, or null when there is no session to change. */
+  get: () => { direction: number; speed: number; held: boolean; variable: boolean } | null;
+  set: (direction: number, speed: number, hold: boolean) => void;
+}
+
 export function buildSettingsDialog(
   dialog: HTMLDialogElement,
   get: () => Settings,
   onSave: (s: Settings) => void,
+  wind?: WindHooks,
 ): void {
   dialog.replaceChildren();
   const form = document.createElement('form');
@@ -319,6 +379,62 @@ export function buildSettingsDialog(
     form.append(fs);
   }
 
+  // Wind now: applies at once to the session, logged with it so a replay is exact.
+  let windFs: HTMLFieldSetElement | null = null;
+  let windFill = () => {};
+  if (wind) {
+    windFs = document.createElement('fieldset');
+    const legend = document.createElement('legend');
+    legend.textContent = 'Wind now';
+    const row = document.createElement('div');
+    row.className = 'settings-row wind-now';
+    const dir = document.createElement('input');
+    dir.type = 'number';
+    dir.min = '0';
+    dir.max = '360';
+    dir.step = '10';
+    dir.setAttribute('aria-label', 'Wind direction, degrees');
+    const spd = document.createElement('input');
+    spd.type = 'number';
+    spd.min = '0';
+    spd.max = '60';
+    spd.step = '1';
+    spd.setAttribute('aria-label', 'Wind speed, knots');
+    const holdBox = document.createElement('input');
+    holdBox.type = 'checkbox';
+    const holdLabel = document.createElement('label');
+    holdLabel.className = 'check';
+    holdLabel.append(holdBox, ' Hold it (stop shifting)');
+    const apply = button('Set wind', 'primary');
+    const dLabel = document.createElement('label');
+    dLabel.append('From ', dir, '°');
+    const sLabel = document.createElement('label');
+    sLabel.append(spd, ' kt');
+    row.append(dLabel, sLabel, holdLabel, apply);
+    const hint = document.createElement('p');
+    hint.className = 'settings-hint';
+    hint.textContent = 'Changes the wind in this session at once; runways open and close by the tailwind limit as usual.';
+    windFs.append(legend, row, hint);
+    // First, right under the note: it is an action on the session, not a preference.
+    note.after(windFs);
+    windFill = () => {
+      const w = wind.get();
+      if (windFs) windFs.hidden = w === null;
+      if (!w) return;
+      dir.value = String(Math.round(w.direction));
+      spd.value = String(Math.round(w.speed));
+      holdBox.checked = w.held || !w.variable;
+      holdLabel.hidden = !w.variable;
+    };
+    apply.addEventListener('click', () => {
+      const d = Number(dir.value);
+      const k = Number(spd.value);
+      if (!Number.isFinite(d) || !Number.isFinite(k)) return;
+      wind.set(((Math.round(d) % 360) + 360) % 360 || 360, Math.max(0, Math.min(60, k)), holdBox.checked);
+      windFill();
+    });
+  }
+
   const actions = document.createElement('div');
   actions.className = 'settings-actions';
   const reset = button('Defaults', 'link');
@@ -353,7 +469,10 @@ export function buildSettingsDialog(
     dialog.close();
   });
   // Fill with the current settings whenever the dialog opens.
-  dialog.addEventListener('settings-open', () => write(get()));
+  dialog.addEventListener('settings-open', () => {
+    write(get());
+    windFill();
+  });
 }
 
 function pick(s: Settings, keys: Key[]): Partial<Settings> {

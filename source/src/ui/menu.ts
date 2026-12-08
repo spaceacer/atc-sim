@@ -10,7 +10,7 @@ import { groundAirportFor } from '../data/ground/index.js';
 import { DEFAULT_DISPLAY, Radar } from './radar.js';
 import { GroundView } from './ground/view.js';
 import { GROUND_TRAFFIC } from './ground/app.js';
-import { saveSettings, type Settings } from './settings.js';
+import { WIND_DIRECTIONS, WIND_SPEEDS, saveSettings, type Settings } from './settings.js';
 import { THEMES, applyTheme, type ThemeId } from './theme.js';
 import { PRESETS, applyPreset, matchPreset, type Difficulty, type SessionChoice } from './presets.js';
 
@@ -117,6 +117,11 @@ const SECTIONS: readonly { title: string; rows: Row[] }[] = [
           part('Wind strength', 'windStrength', [['calm', 'Calm'], ['light', 'Light'], ['moderate', 'Moderate'], ['strong', 'Strong']]),
           part('Wind changes', 'wind', [['variable', 'Shifting'], ['fixed', 'Steady']]),
         ],
+      },
+      {
+        label: 'Starting wind',
+        approachOnly: true,
+        parts: [part('Starting wind from', 'windDirection', WIND_DIRECTIONS), part('Starting wind speed', 'windSpeed', WIND_SPEEDS)],
       },
       {
         label: 'Separation',

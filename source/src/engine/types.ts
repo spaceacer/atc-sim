@@ -4,6 +4,8 @@
 // class instances, functions or DOM objects in state, so state can be hashed,
 // snapshotted, replayed or sent to another process (e.g. Python) as-is.
 //
+import type { Tuning } from './tuning.js';
+
 // Units and conventions (used everywhere in the engine):
 //   position  x, y   nautical miles on a flat local plane, airport reference point at (0, 0)
 //                    +x = east, +y = north
@@ -98,6 +100,9 @@ export interface Aircraft {
   inConflict: boolean; // separation lost now
   conflictWarning: boolean; // predicted to lose separation within the look-ahead
 
+  /** Landing rollout: the exit it will turn off at, chosen at touchdown (absent before 0.20.0 and on airports without exits). */
+  exit?: { name: string; alongNm: number; speedKt: number; rapid: boolean } | null;
+
   spawnTick: number;
 }
 
@@ -111,6 +116,15 @@ export interface RunwayEnd {
   ils?: boolean;
   /** Mid-runway departure points, with the runway length left ahead from each. */
   intersections?: RunwayIntersection[];
+  /** Taxiways a landing aircraft can turn off at, by distance from this threshold. None: it stops on the runway and disappears. */
+  exits?: RunwayExit[];
+}
+
+export interface RunwayExit {
+  name: string; // the exit taxiway, e.g. "N8"
+  distM: number; // from the threshold, along the landing direction, m
+  /** Rapid exit taxiway (high-speed turn-off, leaves at about 30 degrees): taken much faster than a right-angle exit. */
+  rapid?: boolean;
 }
 
 export interface RunwayIntersection {
@@ -162,6 +176,9 @@ export interface Wind {
 export interface WeatherProfile {
   /** Starting wind; random if omitted. */
   initialWind?: Wind;
+  /** Starting wind direction or speed alone (the other stays random). `initialWind` wins if set. */
+  initialDirection?: number;
+  initialSpeed?: number;
   /** If false the wind never changes (tests, set pieces). */
   variable: boolean;
   /** Typical strength of a random wind; 'moderate' if absent. */
@@ -204,6 +221,8 @@ export interface ScenarioOptions {
   landingClearanceNm?: number;
   /** Conflict prediction look-ahead, seconds (default 60; 0 turns alerts off). */
   conflictLookaheadSec?: number;
+  /** Developer-mode tuning the session starts with (see tuning.ts); defaults for anything left out. */
+  dev?: Partial<Tuning>;
 }
 
 export interface Scenario {
@@ -227,7 +246,31 @@ export type Command =
   | { type: 'lineUp'; callsign: string; runway?: string; intersection?: string }
   | { type: 'takeoff'; callsign: string; runway?: string; intersection?: string }
   | { type: 'hold'; callsign: string; fix?: string; turn?: 'L' | 'R' }
-  | { type: 'goAround'; callsign: string };
+  | { type: 'goAround'; callsign: string }
+  // Session controls, not ATC instructions: logged for replay, not counted as commands issued.
+  // `callsign` is '' for the ones that act on the whole session.
+  | { type: 'setWind'; callsign: string; direction: number; speed: number; hold?: boolean }
+  | { type: 'devTune'; callsign: string; tuning: Partial<Tuning> }
+  | { type: 'devScore'; callsign: string; score: number }
+  | {
+      type: 'devSpawn';
+      callsign: string;
+      aircraftType: string;
+      arrival: boolean;
+      /** Arrivals: position, altitude, heading, speed. Departures wait holding short of `runway`. */
+      x?: number;
+      y?: number;
+      altitude?: number;
+      heading?: number;
+      speed?: number;
+      runway?: string;
+      exitFix?: string;
+    }
+  | { type: 'devRemove'; callsign: string }
+  | { type: 'devEdit'; callsign: string; x?: number; y?: number; altitude?: number; heading?: number; speed?: number };
+
+/** Command types that control the session rather than instruct an aircraft. */
+export const SESSION_COMMANDS: readonly Command['type'][] = ['setWind', 'devTune', 'devScore', 'devSpawn', 'devRemove', 'devEdit'];
 
 export interface CommandResult {
   ok: boolean;
@@ -249,8 +292,8 @@ export type SimEvent =
   | { type: 'takeoffAborted'; tick: number; callsign: string; runway: string; rolling: boolean }
   | { type: 'vacated'; tick: number; callsign: string; runway: string }
   | { type: 'runwayReassigned'; tick: number; callsign: string; from: string; to: string }
-  | { type: 'touchdown'; tick: number; callsign: string; runway: string }
-  | { type: 'landed'; tick: number; callsign: string; runway: string }
+  | { type: 'touchdown'; tick: number; callsign: string; runway: string; exit?: string }
+  | { type: 'landed'; tick: number; callsign: string; runway: string; exit?: string; speedKt?: number }
   | { type: 'missedApproach'; tick: number; callsign: string; runway: string; reason: string }
   | { type: 'departed'; tick: number; callsign: string; fix: string }
   | { type: 'wrongExit'; tick: number; callsign: string; reason: string }

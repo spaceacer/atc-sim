@@ -9,6 +9,83 @@ While the major version is 0, a minor release may also change behaviour that
 saved sessions or trained agents rely on; such changes are listed under
 **Changed**.
 
+## 0.20.0 - 2026-12-08
+
+### Added
+- **Bengaluru, Kempegowda International (VOBL)**, approach radar. Two parallel
+  4,000 m runways, 09L/27R and 09R/27L, about 1.9 km apart, from real threshold
+  coordinates; field elevation 3,000 ft, so arrivals enter at 7,000-11,000 ft and
+  exit fixes ask for 12,000-15,000 ft. Departures use the south runway first.
+  Fixes over real towns (Doddaballapur, Chikkaballapur, Hoskote, Yelahanka,
+  Nelamangala, Kolar); exit fixes and runway exits are placeholders.
+- **Independent parallel approaches:** two aircraft established on the
+  localizers of parallel runways at least 1,035 m apart (ICAO Doc 4444 6.7.3)
+  need no separation from each other. Until established, the normal minima apply.
+- **Runway exits and turn-off speeds.** Landing aircraft brake to 30 kt, then
+  only as needed, and leave the runway at the first exit they can make: a rapid
+  (high-speed) exit at 40 kt, a right-angle exit at 15 kt. The landing completes
+  when they turn off (it used to be when they stopped on the runway), so runway
+  occupancy is now about 30-70 s depending on type and runway. Mumbai's exits
+  come from the ground-mode layout traced from the AIP chart (N8, N9 and E1 on
+  09/27 and F on 14/32 are rapid exits). Messages, strips and events name the exit.
+  The ground mode now takes rapid exits at 40 kt too. Airports without exit data
+  (the practice field) keep the old roll-to-a-stop.
+- **Runway view:** a zoomed-in map of the runways in a corner of the approach
+  radar (bottom right by default), showing departures holding and lined up,
+  takeoff rolls, landings rolling out with their speed and exit, and short final.
+  Mumbai uses the ground mode's own map (runways, markings, taxiways,
+  buildings); other airports draw runways and exits from the radar data.
+  Scroll to zoom, drag to pan, double-click or the fit button to reset, click an
+  aircraft to select it. Its title bar has an opacity slider, a size button and
+  a close button; Settings > Runway view sets corner, size and opacity.
+- **Wind direction and speed.** Main menu: starting wind direction and speed
+  (or random). In the game: Settings > Wind now sets the wind at once, and can
+  hold it there. Changes are logged with the session.
+- **Developer mode** (Settings > Assistance > Developer mode, then the Dev button
+  on the approach radar). A floating panel, the game keeps running: separation
+  minima, runway timings and distances, the crossing and traffic-information
+  rules, exit speeds, tailwind limits, wake turbulence times, every score value,
+  aircraft performance multipliers (turn, climb, descent, acceleration, takeoff,
+  braking), traffic pause and rate, wind (set, hold), forced runways, score, sim
+  speed from 0.25x to 128x; add arrivals (by clicking the scope) and departures,
+  move or edit the selected aircraft, remove it, and inspect its full state.
+  Engine: `src/engine/tuning.ts` (`Tuning`, `TUNING_FIELDS`), scenario option
+  `options.dev`, and new session commands `setWind`, `devTune`, `devScore`,
+  `devSpawn`, `devEdit`, `devRemove`. They are logged like ATC commands, so saved
+  sessions replay exactly, but they do not count as commands issued.
+- **Traffic information in clearances:** line-up and takeoff clearances name an
+  arrival within 6 nm of the same or a crossing runway ("cleared for takeoff
+  runway 32, traffic A320 4.0 nm final runway 27"); landing clearances name
+  traffic on the runway or a crossing one ("traffic A320 lined up runway 14").
+
+### Changed
+- **Mixed landings and takeoffs on crossing runways** (FAA JO 7110.65 3-9-8,
+  3-10-4; ICAO Doc 4444 7.9-7.10). A crossing runway is blocked only by traffic
+  that is on the intersection or will still go through it: a departure cleared
+  for takeoff and not yet past it, a landing aircraft not yet past it, or one
+  stopped on it. An aircraft lined up and waiting away from the intersection no
+  longer blocks the other runway, so an arrival no longer goes around because a
+  departure is lined up on the crossing runway, and no runway conflict is scored
+  for it. A line-up (`W`) is allowed while traffic uses the crossing runway; a
+  takeoff (`T`) waits until the other aircraft has passed the intersection, or
+  is allowed at once from an intersection beyond it. The same strip, in either
+  direction, still blocks as before.
+- **Strips are one line each:** callsign, type and wake category, level, heading
+  or route (departures on the ground: exit fix and level), speed, and the state
+  in the remaining space, shortened ("Final 27 ✓", "Hold 27", "Landed 27 > N8").
+  The full text is in the strip's tooltip.
+- Approach radar altitudes follow the field elevation in whole thousands
+  (arrivals, exit levels, the lowest altitude ATC can assign, 1,000 ft above it).
+  Unchanged at Mumbai and the practice field.
+- Scores and replays differ from 0.19.0 for sessions with landings at Mumbai
+  (rollouts end at exits) or with crossing-runway traffic.
+
+### Fixed
+- `npm run typecheck` failed on the UI (`NodeListOf` not iterable): the root
+  `tsconfig.json` now includes the `DOM.Iterable` library.
+- The headless demo controller (`npm run sim -- --auto`) descended arrivals to
+  3,000 ft MSL whatever the field elevation.
+
 ## 0.19.0 - 2026-11-15
 
 ### Added

@@ -9,6 +9,7 @@
 // Determinism: same scenario (seed) + same commands applied at the same ticks
 // => identical state, within one JavaScript runtime version.
 
+import { SESSION_COMMANDS } from './types.js';
 import type {
   Aircraft,
   Command,
@@ -18,19 +19,24 @@ import type {
   Scenario,
   SimEvent,
   SimState,
+  SpawnProfile,
+  Wind,
 } from './types.js';
-import { CATEGORY_TYPE, performanceOf, takeoffRunNeeded } from './aircraft/performance.js';
-import { departureWakeSec } from './rules/wake.js';
+import { CATEGORY_TYPE, TYPE_DATA, performanceOf, takeoffRunNeeded, type Performance } from './aircraft/performance.js';
+import { wakeRank } from './rules/wake.js';
+import { applyTuning, resolveTuning, type Tuning } from './tuning.js';
 import { integrate } from './aircraft/flight.js';
 import {
-  LANDING_CLEARANCE_NM,
   checkLandingClearance,
   checkThreshold,
   startMissedApproach,
   updateApproachGuidance,
 } from './airspace/approach.js';
 import {
+  alongRunwayNm,
   blockingStrips,
+  crossingAlongNm,
+  independentParallelPairs,
   findFix,
   findRunway,
   insideBoundary,
@@ -40,11 +46,11 @@ import {
 } from './airspace/airport.js';
 import { updateDirectGuidance } from './airspace/navigation.js';
 import { startHold, updateHoldGuidance } from './airspace/holding.js';
-import { LOOKAHEAD_SEC, predictConflicts } from './rules/prediction.js';
-import { checkSeparation, DEFAULT_MINIMA } from './rules/separation.js';
-import { SCORE } from './rules/scoring.js';
+import { predictConflicts } from './rules/prediction.js';
+import { checkSeparation, type SeparationMinima } from './rules/separation.js';
 import {
   DEPARTURE_TURN_HEIGHT,
+  altitudeBase,
   createSpawner,
   trySpawnArrival,
   trySpawnDeparture,
@@ -80,7 +86,6 @@ const EXIT_MARGIN_NM = 0.5;
 /** A departure leaving within this distance of its exit fix counts as on track, nm. */
 export const EXIT_FIX_TOLERANCE_NM = 5;
 /** A departure may line up behind same-runway traffic this far beyond its line-up point, nm (600 m). */
-const LINEUP_BEHIND_NM = 600 / 1852;
 /** Conflict prediction runs every this many ticks (2 s). */
 const PREDICT_EVERY_TICKS = 4;
 /** Salt for the weather PRNG stream, so weather never shifts traffic. */
@@ -107,12 +112,28 @@ export class Simulation {
   private replacedTakeoff = new Map<string, { strip: string; last: { tick: number; callsign: string; type: string; category: Aircraft['category'] } | undefined }>();
   /** Runway end id -> its strip id and the strips that share concrete with it (static per airport). */
   private readonly strips = new Map<string, { strip: string; blocking: string[] }>();
+  /** Runway end id -> strip id of each runway crossing it -> where it crosses, nm from this end's threshold. */
+  private readonly crossings = new Map<string, Map<string, number>>();
+  /** Rules and numbers developer mode can change; defaults are the normal game. */
+  private tune: Tuning;
+  private minima!: SeparationMinima;
+  /** Performance with developer-mode multipliers, per type (empty when all are 1). */
+  private perfCache = new Map<string, Performance>();
+  private scaledPerf = false;
 
   constructor(scenario: Scenario) {
     this.scenario = scenario;
     for (const end of scenario.airport.runways) {
       this.strips.set(end.id, { strip: stripId(end), blocking: blockingStrips(scenario.airport, end) });
+      const cross = new Map<string, number>();
+      for (const other of scenario.airport.runways) {
+        const at = crossingAlongNm(scenario.airport, end, other);
+        if (at !== null) cross.set(stripId(other), at);
+      }
+      this.crossings.set(end.id, cross);
     }
+    this.tune = resolveTuning(scenario.options);
+    this.retune();
     this.rng = createRng(scenario.seed);
     this.weatherRng = createRng((scenario.seed ^ WEATHER_SALT) >>> 0);
     this.spawner = createSpawner(scenario.traffic.arrivals, scenario.traffic.departures, DT);
@@ -122,7 +143,7 @@ export class Simulation {
       time: 0,
       aircraft: [],
       wind,
-      runwaysInUse: runwaysInUse(scenario.airport, wind),
+      runwaysInUse: this.computeRunwaysInUse(wind),
       runwayBusyUntil: {},
       stats: {
         score: 0,
@@ -168,20 +189,14 @@ export class Simulation {
     const tick = s.tick;
 
     // 0. Weather.
-    if (this.scenario.weather.variable && tick > 0 && tick % Math.round(WIND_UPDATE_SEC / DT) === 0) {
+    if (this.scenario.weather.variable && tick > 0 && tick % Math.round(WIND_UPDATE_SEC / DT) === 0 && !this.tune.windFrozen) {
       updateWind(s.wind, this.weatherRng, this.scenario.weather.strength);
-      const inUse = runwaysInUse(airport, s.wind, s.runwaysInUse);
-      if (inUse.join() !== s.runwaysInUse.join()) {
-        s.runwaysInUse = inUse;
-        this.events.push({ type: 'runwaysChanged', tick, inUse });
-        // Departures holding short of a runway that just closed taxi to the runway now in use.
-        for (const ac of s.aircraft) if (ac.status === 'waiting') this.reassignIfClosed(ac);
-      }
+      this.refreshRunways(tick);
     }
 
     // 1. Ground roll, guidance, kinematics.
     for (const ac of s.aircraft) {
-      const perf = performanceOf(ac);
+      const perf = this.perf(ac);
       if (ac.status === 'lineup') {
         this.lineUpPhase(ac, tick);
         continue;
@@ -221,9 +236,13 @@ export class Simulation {
           ac.heading = runway.heading;
           ac.targetHeading = runway.heading;
           ac.lateralMode = 'heading';
-          ac.speed = Math.min(ac.speed, performanceOf(ac).touchdownSpeed);
+          ac.speed = Math.min(ac.speed, this.perf(ac).touchdownSpeed);
           ac.targetSpeed = 0;
-          this.events.push({ type: 'touchdown', tick, callsign: ac.callsign, runway: runway.id });
+          ac.exit = this.chooseExit(ac, runway);
+          if (ac.exit) ac.targetSpeed = ac.exit.speedKt;
+          const ev: SimEvent = { type: 'touchdown', tick, callsign: ac.callsign, runway: runway.id };
+          if (ac.exit) ev.exit = ac.exit.name;
+          this.events.push(ev);
         }
       } else if (outcome.kind === 'missed') {
         const runway = findRunway(airport, outcome.runway);
@@ -237,10 +256,10 @@ export class Simulation {
     }
 
     // 3. Separation (airborne only).
-    const minima = this.scenario.options?.separation ?? DEFAULT_MINIMA;
+    const minima = this.minima;
     for (const loss of checkSeparation(s.aircraft, this.conflictPairs, airport.elevation, minima)) {
       s.stats.separationLosses++;
-      s.stats.score += SCORE.separationLoss;
+      s.stats.score += this.tune.scoreSeparationLoss;
       this.events.push({
         type: 'separationLoss',
         tick,
@@ -252,7 +271,7 @@ export class Simulation {
     }
 
     // 3b. Conflict prediction (warnings only).
-    const lookahead = this.scenario.options?.conflictLookaheadSec ?? LOOKAHEAD_SEC;
+    const lookahead = this.tune.conflictLookaheadSec;
     if (lookahead > 0 && tick % PREDICT_EVERY_TICKS === 0) {
       for (const w of predictConflicts(s.aircraft, this.warningPairs, airport.elevation, minima, lookahead)) {
         s.stats.conflictWarnings++;
@@ -265,17 +284,21 @@ export class Simulation {
 
     // 4. New traffic.
     const { traffic } = this.scenario;
-    const arrival = trySpawnArrival(this.spawner, this.rng, traffic.arrivals, airport, s.aircraft, tick, DT, this.nextId, traffic.mix);
+    const arrival = this.tune.arrivalsPaused
+      ? null
+      : trySpawnArrival(this.spawner, this.rng, this.spawnProfile(traffic.arrivals), airport, s.aircraft, tick, DT, this.nextId, traffic.mix);
     if (arrival) {
       this.nextId++;
       s.aircraft.push(arrival.aircraft);
       s.stats.arrivalsSpawned++;
       this.events.push({ type: 'spawned', tick, callsign: arrival.aircraft.callsign, isArrival: true, where: arrival.where });
     }
-    const departure = trySpawnDeparture(
+    const departure = this.tune.departuresPaused
+      ? null
+      : trySpawnDeparture(
       this.spawner,
       this.rng,
-      traffic.departures,
+      this.spawnProfile(traffic.departures),
       airport,
       s.aircraft,
       s.runwaysInUse,
@@ -309,7 +332,7 @@ export class Simulation {
     const tick = this.state.tick;
     if (result.ok) {
       this.log.push({ tick, command: cmd });
-      this.state.stats.commandsIssued++;
+      if (!SESSION_COMMANDS.includes(cmd.type)) this.state.stats.commandsIssued++;
       this.events.push({ type: 'commandAccepted', tick, callsign: cmd.callsign, message: result.message });
     } else {
       this.events.push({ type: 'commandRejected', tick, callsign: cmd.callsign, message: result.message });
@@ -356,30 +379,141 @@ export class Simulation {
     return ac;
   }
 
+  /** Current tuning (developer mode). Live object: callers must not mutate it. */
+  getTuning(): Readonly<Tuning> {
+    return this.tune;
+  }
+
   // -------------------------------------------------------------------------
   // Tick helpers
 
-  /** Separate landing clearance distance, or null when I/L both land by themselves (the default). */
-  private landingClearanceNm(): number | null {
-    const o = this.scenario.options;
-    return o?.requireLandingClearance ? (o.landingClearanceNm ?? LANDING_CLEARANCE_NM) : null;
+  /** Recompute everything derived from the tuning. */
+  private retune(): void {
+    const t = this.tune;
+    this.minima = {
+      lateralNm: t.separationNm,
+      verticalFt: t.separationFt,
+      independentRunways: independentParallelPairs(this.scenario.airport, t.parallelApproachMinM),
+    };
+    this.perfCache.clear();
+    this.scaledPerf =
+      t.turnRateScale !== 1 || t.climbScale !== 1 || t.descentScale !== 1 ||
+      t.airSpeedChangeScale !== 1 || t.takeoffAccelScale !== 1 || t.brakingScale !== 1;
   }
 
-  /** Decelerate along the runway; at 0 kt the landing is complete and the aircraft leaves the runway. */
+  /** The aircraft's performance, with developer-mode multipliers. */
+  private perf(ac: Aircraft): Performance {
+    const base = performanceOf(ac);
+    if (!this.scaledPerf) return base;
+    const key = `${ac.type}/${ac.category}`;
+    let p = this.perfCache.get(key);
+    if (!p) {
+      const t = this.tune;
+      p = {
+        ...base,
+        turnRate: base.turnRate * t.turnRateScale,
+        climbRate: base.climbRate * t.climbScale,
+        descentRate: base.descentRate * t.descentScale,
+        accel: base.accel * t.airSpeedChangeScale,
+        decel: base.decel * t.airSpeedChangeScale,
+        takeoffAccel: base.takeoffAccel * t.takeoffAccelScale,
+        rolloutDecel: base.rolloutDecel * t.brakingScale,
+      };
+      this.perfCache.set(key, p);
+    }
+    return p;
+  }
+
+  /** Spawn intervals with the developer-mode multiplier (the scenario's own object when it is 1). */
+  private spawnProfile(p: SpawnProfile): SpawnProfile {
+    const k = this.tune.trafficIntervalScale;
+    return k === 1 ? p : { ...p, minIntervalSec: p.minIntervalSec * k, maxIntervalSec: p.maxIntervalSec * k };
+  }
+
+  private computeRunwaysInUse(wind: Wind, previous?: readonly string[]): string[] {
+    const { airport } = this.scenario;
+    const forced = this.tune.runwaysOverride;
+    if (forced) return airport.runways.filter((r) => forced.includes(r.id)).map((r) => r.id);
+    return runwaysInUse(airport, wind, previous, this.tune);
+  }
+
+  /** Re-evaluate the runways in use after a wind or tuning change. */
+  private refreshRunways(tick: number): void {
+    const s = this.state;
+    const inUse = this.computeRunwaysInUse(s.wind, s.runwaysInUse);
+    if (inUse.join() === s.runwaysInUse.join()) return;
+    s.runwaysInUse = inUse;
+    this.events.push({ type: 'runwaysChanged', tick, inUse });
+    // Departures holding short of a runway that just closed taxi to the runway now in use.
+    for (const ac of s.aircraft) if (ac.status === 'waiting') this.reassignIfClosed(ac);
+  }
+
+  /** Separate landing clearance distance, or null when I/L both land by themselves (the default). */
+  private landingClearanceNm(): number | null {
+    return this.tune.requireLandingClearance ? this.tune.landingClearanceNm : null;
+  }
+
+  /**
+   * Decelerate along the runway. With an exit chosen at touchdown: brake at the
+   * normal rate down to the exit's turn-off speed, keep it, and leave the runway
+   * at the exit (the landing is complete there). Without one: stop, then leave.
+   */
   private landingRollout(ac: Aircraft, tick: number): void {
-    const perf = performanceOf(ac);
+    const perf = this.perf(ac);
     const before = ac.speed;
-    ac.speed = Math.max(0, ac.speed - perf.rolloutDecel * DT);
+    const runway = ac.runway ? findRunway(this.scenario.airport, ac.runway) : undefined;
+    const exit = ac.exit && runway ? ac.exit : null;
+    if (exit && runway) {
+      // Normal braking, harder only if needed to make the exit at its speed; never below it.
+      const left = Math.max(0, exit.alongNm - alongRunwayNm(runway, ac.x, ac.y)) * 1852;
+      const curve = Math.sqrt((exit.speedKt * KT_MS) ** 2 + 2 * perf.rolloutDecel * KT_MS * left) / KT_MS;
+      // Normal braking down to runway taxi speed, then only as needed to make the exit (as in the ground mode).
+      const braked = Math.max(RUNWAY_TAXI_KT, ac.speed - perf.rolloutDecel * DT);
+      ac.speed = Math.max(exit.speedKt, Math.min(braked, curve));
+      ac.speed = Math.min(ac.speed, before);
+    } else {
+      ac.speed = Math.max(0, ac.speed - perf.rolloutDecel * DT);
+    }
     const distNm = (((before + ac.speed) / 2) / 3600) * DT;
     const h = (ac.heading * Math.PI) / 180;
     ac.x += Math.sin(h) * distNm;
     ac.y += Math.cos(h) * distNm;
-    if (ac.speed > 0) return;
+    if (exit && runway) {
+      if (alongRunwayNm(runway, ac.x, ac.y) < exit.alongNm) return;
+    } else if (ac.speed > 0) {
+      return;
+    }
     const s = this.state;
     ac.status = 'landed';
     s.stats.landed++;
-    s.stats.score += SCORE.landed;
-    this.events.push({ type: 'landed', tick, callsign: ac.callsign, runway: ac.runway ?? '' });
+    s.stats.score += this.tune.scoreLanded;
+    const ev: SimEvent = { type: 'landed', tick, callsign: ac.callsign, runway: ac.runway ?? '' };
+    if (exit) {
+      ev.exit = exit.name;
+      ev.speedKt = Math.round(ac.speed);
+    }
+    this.events.push(ev);
+  }
+
+  /**
+   * The first exit this aircraft can make with normal braking: a rapid exit at
+   * rapidExitKt, a right-angle one at exitKt. Null on runways without exits
+   * (it stops on the runway). If it can make none, the last one.
+   */
+  private chooseExit(ac: Aircraft, runway: RunwayEnd): Aircraft['exit'] {
+    const exits = runway.exits;
+    if (!exits || exits.length === 0) return null;
+    const decel = this.perf(ac).rolloutDecel * KT_MS; // m/s^2
+    const v = ac.speed * KT_MS;
+    const here = alongRunwayNm(runway, ac.x, ac.y) * 1852;
+    const sorted = [...exits].sort((a, b) => a.distM - b.distM);
+    for (const e of sorted) {
+      const ve = (e.rapid ? this.tune.rapidExitKt : this.tune.exitKt) * KT_MS;
+      const need = here + Math.max(0, (v * v - ve * ve) / (2 * decel));
+      if (e.distM >= need) return exitPlan(e, e.rapid ? this.tune.rapidExitKt : this.tune.exitKt);
+    }
+    const last = sorted[sorted.length - 1];
+    return last.distM > here ? exitPlan(last, last.rapid ? this.tune.rapidExitKt : this.tune.exitKt) : null;
   }
 
   /** Lining up takes time; so does vacating after a cancelled line-up or a rejected takeoff. */
@@ -417,7 +551,7 @@ export class Simulation {
   }
 
   private takeoffRoll(ac: Aircraft, tick: number): void {
-    const perf = performanceOf(ac);
+    const perf = this.perf(ac);
     if (ac.aborting) {
       // Rejected takeoff: maximum braking (the landing figure is normal braking, 1.4 times gentler).
       const before = ac.speed;
@@ -428,7 +562,7 @@ export class Simulation {
       ac.y += Math.cos(hr) * d;
       if (ac.speed === 0) {
         ac.status = 'lineup';
-        ac.groundSec = VACATE_SEC;
+        ac.groundSec = this.tune.vacateSec;
       }
       return;
     }
@@ -474,7 +608,8 @@ export class Simulation {
     for (const strip of this.strips.get(runway.id)?.blocking ?? []) {
       const last = this.lastTakeoff.get(strip);
       if (!last || last.callsign === ac.callsign) continue;
-      const need = departureWakeSec(last.category, ac.category, fromIntersection);
+      const need =
+        wakeRank(ac.category) >= wakeRank(last.category) ? 0 : this.tune.wakeDepartureSec + (fromIntersection ? this.tune.wakeIntersectionExtraSec : 0);
       const left = Math.ceil(need - (this.state.tick - last.tick) * DT);
       if (left > worst.sec) worst = { sec: left, leader: `${last.callsign} (${last.type})` };
     }
@@ -485,7 +620,7 @@ export class Simulation {
     startMissedApproach(ac, this.scenario.airport, runway.heading);
     const s = this.state;
     s.stats.missedApproaches++;
-    s.stats.score += SCORE.missedApproach;
+    s.stats.score += this.tune.scoreMissedApproach;
     this.events.push({ type: 'missedApproach', tick, callsign: ac.callsign, runway: runway.id, reason });
   }
 
@@ -494,16 +629,16 @@ export class Simulation {
     ac.status = 'exited';
     if (ac.isArrival || !ac.exitFix) {
       s.stats.leftAirspace++;
-      s.stats.score += SCORE.leftAirspace;
+      s.stats.score += this.tune.scoreLeftAirspace;
       this.events.push({ type: 'leftAirspace', tick, callsign: ac.callsign });
       return;
     }
     const fix = findFix(this.scenario.airport, ac.exitFix);
-    const near = fix !== undefined && distance(ac.x, ac.y, fix.x, fix.y) <= EXIT_FIX_TOLERANCE_NM;
+    const near = fix !== undefined && distance(ac.x, ac.y, fix.x, fix.y) <= this.tune.exitFixToleranceNm;
     const high = ac.altitude >= ac.exitAltitude - 50;
     if (near && high) {
       s.stats.departed++;
-      s.stats.score += SCORE.departed;
+      s.stats.score += this.tune.scoreDeparted;
       this.events.push({ type: 'departed', tick, callsign: ac.callsign, fix: ac.exitFix });
       return;
     }
@@ -511,7 +646,7 @@ export class Simulation {
       ? `left the airspace away from ${ac.exitFix}`
       : `left via ${ac.exitFix} at ${fmtAlt(ac.altitude)}, needed ${fmtAlt(ac.exitAltitude)}`;
     s.stats.wrongExits++;
-    s.stats.score += SCORE.wrongExit;
+    s.stats.score += this.tune.scoreWrongExit;
     this.events.push({ type: 'wrongExit', tick, callsign: ac.callsign, reason });
   }
 
@@ -534,7 +669,7 @@ export class Simulation {
       const runway = findRunway(airport, ac.runway);
       if (!runway) continue;
       const d = distance(ac.x, ac.y, runway.thresholdX, runway.thresholdY);
-      if (d > RUNWAY_ALERT_NM) continue;
+      if (d > this.tune.runwayAlertNm) continue;
       const blocker = this.runwayBlocker(runway, ac);
       const other = blocker ? s.aircraft.find((a) => a.callsign === blocker) : undefined;
       if (!other) continue;
@@ -546,13 +681,13 @@ export class Simulation {
         s.stats.conflictWarnings++;
       }
       nowWarn.add(key);
-      if (d <= RUNWAY_CONFLICT_NM) {
+      if (d <= this.tune.runwayConflictNm) {
         ac.inConflict = true;
         other.inConflict = true;
         nowLoss.add(key);
         if (!this.runwayConflictPairs.has(key)) {
           s.stats.separationLosses++;
-          s.stats.score += SCORE.separationLoss;
+          s.stats.score += this.tune.scoreSeparationLoss;
           this.events.push({ type: 'runwayConflict', tick, arrival: ac.callsign, blocker: other.callsign, runway: runway.id, distanceNm: d });
         }
       }
@@ -563,35 +698,121 @@ export class Simulation {
 
   /**
    * Callsign of whatever occupies this runway (or one crossing it), or null if clear.
-   * With `lineUpAtNm` (a line-up `lineUpAtNm` down the runway): traffic on the same
-   * runway end already LINEUP_BEHIND_NM or more beyond that point and moving away
-   * (landing aircraft slowing down, a departure rolling) does not stop a line-up.
+   *
+   * Same strip (either direction): anything lined up, rolling or rolling out
+   * blocks it. With `lineUpAtNm` (a line-up `lineUpAtNm` down the runway),
+   * traffic on the same runway end already lineUpBehindM or more beyond that
+   * point and moving away (landing aircraft slowing down, a departure rolling)
+   * does not stop a line-up.
+   *
+   * Crossing strip: only matters if this aircraft will use the intersection
+   * (a landing always does; a line-up only if it is on it; a takeoff unless it
+   * starts beyond it). Then only traffic that is on the intersection, or still
+   * to go through it, blocks (FAA JO 7110.65 3-9-8 and 3-10-4; ICAO Doc 4444 7.9-7.10).
+   * An aircraft lined up and waiting short of the intersection, one that has
+   * passed it, or one rejecting a takeoff that will stop short of it, does not.
    */
-  private runwayBlocker(runway: RunwayEnd, self: Aircraft, lineUpAtNm: number | null = null): string | null {
+  private runwayBlocker(
+    runway: RunwayEnd,
+    self: Aircraft,
+    use: { lineUpAtNm?: number; takeoffFromNm?: number } = {},
+  ): string | null {
+    const lineUpAtNm = use.lineUpAtNm ?? null;
     const s = this.state;
-    const strips = this.strips.get(runway.id)?.blocking ?? [];
-    const h = (runway.heading * Math.PI) / 180;
+    const own = this.strips.get(runway.id);
+    const strips = own?.blocking ?? [];
+    const behindNm = this.tune.lineUpBehindM / 1852;
     for (const other of s.aircraft) {
       if (other === self || other.runway === null) continue;
       if (other.status !== 'lineup' && other.status !== 'rolling' && other.status !== 'rollout') continue;
       const strip = this.strips.get(other.runway)?.strip;
       if (strip === undefined || !strips.includes(strip)) continue;
-      if (lineUpAtNm !== null && other.runway === runway.id && other.status !== 'lineup') {
-        const along = (other.x - runway.thresholdX) * Math.sin(h) + (other.y - runway.thresholdY) * Math.cos(h);
-        if (along >= lineUpAtNm + LINEUP_BEHIND_NM) continue; // well down the runway, moving away
+      if (strip === own?.strip) {
+        if (lineUpAtNm !== null && other.runway === runway.id && other.status !== 'lineup') {
+          const along = alongRunwayNm(runway, other.x, other.y);
+          if (along >= lineUpAtNm + behindNm) continue; // well down the runway, moving away
+        }
+        return other.callsign;
       }
-      return other.callsign;
+      if (!own) return other.callsign;
+      const at = this.crossings.get(runway.id)?.get(strip);
+      if (at !== undefined) {
+        const margin = this.tune.crossingClearM / 1852;
+        // Lining up away from the intersection, or departing from beyond it, does not use it.
+        if (lineUpAtNm !== null && Math.abs(lineUpAtNm - at) > margin) continue;
+        if (use.takeoffFromNm !== undefined && use.takeoffFromNm > at + margin) continue;
+      }
+      if (this.usesIntersection(other, own.strip)) return other.callsign;
     }
     return null;
+  }
+
+  /** Whether an aircraft on a runway is on, or will still go through, its intersection with `stripId`. */
+  private usesIntersection(ac: Aircraft, crossingStrip: string): boolean {
+    const end = ac.runway ? findRunway(this.scenario.airport, ac.runway) : undefined;
+    const at = end ? this.crossings.get(end.id)?.get(crossingStrip) : undefined;
+    if (!end || at === undefined) return true; // unknown geometry: be safe
+    const along = alongRunwayNm(end, ac.x, ac.y);
+    const margin = this.tune.crossingClearM / 1852;
+    const onIt = Math.abs(along - at) <= margin;
+    const notPast = along <= at + margin;
+    if (ac.status === 'lineup') {
+      // Lined up (or lining up, or vacating): stationary, so only if it sits on the intersection,
+      // unless it is cleared for takeoff and about to roll through it.
+      return ac.takeoffCleared && !ac.aborting ? notPast : onIt;
+    }
+    if (ac.status === 'rolling' && ac.aborting) {
+      const decel = this.perf(ac).rolloutDecel * REJECT_BRAKING;
+      const stopAt = along + (ac.speed * ac.speed) / (2 * decel * 3600);
+      return notPast && stopAt >= at - margin;
+    }
+    // Rolling for takeoff or rolling out after landing: until it is past the intersection.
+    return notPast;
+  }
+
+  /** ", traffic 4.2 nm final runway 27" for an arrival close in to this runway or one crossing it. */
+  private arrivalTrafficInfo(runway: RunwayEnd, self: Aircraft): string {
+    const { airport } = this.scenario;
+    const strips = this.strips.get(runway.id)?.blocking ?? [];
+    let best: { d: number; ac: Aircraft; rwy: string } | null = null;
+    for (const other of this.state.aircraft) {
+      if (other === self || other.status !== 'airborne' || !other.runway) continue;
+      if (other.lateralMode !== 'approach' && other.lateralMode !== 'localizer') continue;
+      const strip = this.strips.get(other.runway)?.strip;
+      if (strip === undefined || !strips.includes(strip)) continue;
+      const end = findRunway(airport, other.runway);
+      if (!end) continue;
+      const d = distance(other.x, other.y, end.thresholdX, end.thresholdY);
+      if (d > this.tune.trafficInfoNm || alongRunwayNm(end, other.x, other.y) > 0) continue;
+      if (!best || d < best.d) best = { d, ac: other, rwy: end.id };
+    }
+    return best ? `, traffic ${best.ac.type} ${best.d.toFixed(1)} nm final runway ${best.rwy}` : '';
+  }
+
+  /** ", traffic departing runway 14" for a departure or landing aircraft on this runway or one crossing it. */
+  private runwayTrafficInfo(runway: RunwayEnd, self: Aircraft): string {
+    const strips = this.strips.get(runway.id)?.blocking ?? [];
+    for (const other of this.state.aircraft) {
+      if (other === self || !other.runway) continue;
+      if (other.status !== 'lineup' && other.status !== 'rolling' && other.status !== 'rollout') continue;
+      const strip = this.strips.get(other.runway)?.strip;
+      if (strip === undefined || !strips.includes(strip)) continue;
+      const what =
+        other.status === 'rollout' ? 'landing' : other.status === 'rolling' ? 'departing' : other.takeoffCleared ? 'departing' : 'lined up';
+      return `, traffic ${other.type} ${what} runway ${other.runway}`;
+    }
+    return '';
   }
 
   // -------------------------------------------------------------------------
   // Commands
 
   private applyCommand(cmd: Command): CommandResult {
+    const session = this.applySessionCommand(cmd);
+    if (session) return session;
     const ac = this.state.aircraft.find((a) => a.callsign === cmd.callsign);
     if (!ac) return { ok: false, message: `${cmd.callsign}: no such aircraft` };
-    const perf = performanceOf(ac);
+    const perf = this.perf(ac);
     const { airport } = this.scenario;
     const onGround = ac.status !== 'airborne';
     const after = onGround ? ' after departure' : '';
@@ -616,8 +837,9 @@ export class Simulation {
       }
       case 'altitude': {
         const alt = cmd.altitude;
-        if (!Number.isFinite(alt) || alt < 1000 || alt > perf.maxAltitude) {
-          return { ok: false, message: `${ac.callsign}: altitude must be 1,000 to ${perf.maxAltitude.toLocaleString('en-US')} ft` };
+        const minAlt = 1000 + altitudeBase(airport);
+        if (!Number.isFinite(alt) || alt < minAlt || alt > perf.maxAltitude) {
+          return { ok: false, message: `${ac.callsign}: altitude must be ${minAlt.toLocaleString('en-US')} to ${perf.maxAltitude.toLocaleString('en-US')} ft` };
         }
         const cancelled = ac.lateralMode === 'localizer' ? this.cancelApproach(ac) : false;
         ac.targetAltitude = alt;
@@ -667,7 +889,8 @@ export class Simulation {
             return { ok: false, message: `${ac.callsign} unable to land: runway ${want} not in use` };
           }
           ac.landingCleared = true;
-          return { ok: true, message: `${ac.callsign} runway ${want}, cleared to land` };
+          const rw = findRunway(airport, want);
+          return { ok: true, message: `${ac.callsign} runway ${want}, cleared to land${rw ? this.runwayTrafficInfo(rw, ac) : ''}` };
         }
         const check = checkLandingClearance(ac, airport, cmd.runway, this.state.wind, this.state.runwaysInUse);
         if (!check.ok) {
@@ -679,12 +902,14 @@ export class Simulation {
         ac.runway = check.runway.id;
         ac.landingCleared = landing;
         ac.lastCrossTrack = null;
+        // Traffic on the runway (or one crossing it) goes with a landing clearance.
+        const info = landing ? this.runwayTrafficInfo(check.runway, ac) : '';
         if (check.runway.ils === false) {
           // No ILS: a visual approach; the pilot lines up with the runway himself.
           return {
             ok: true,
             message: landing
-              ? `${ac.callsign} cleared visual approach and to land runway ${check.runway.id}`
+              ? `${ac.callsign} cleared visual approach and to land runway ${check.runway.id}${info}`
               : `${ac.callsign} cleared visual approach runway ${check.runway.id}`,
           };
         }
@@ -692,9 +917,9 @@ export class Simulation {
           ok: true,
           message:
             cmd.type === 'land'
-              ? `${ac.callsign} cleared to land runway ${check.runway.id}`
+              ? `${ac.callsign} cleared to land runway ${check.runway.id}${info}`
               : landing
-                ? `${ac.callsign} cleared to intercept and land runway ${check.runway.id}`
+                ? `${ac.callsign} cleared to intercept and land runway ${check.runway.id}${info}`
                 : `${ac.callsign} cleared to intercept, ILS runway ${check.runway.id}`,
         };
       }
@@ -776,7 +1001,7 @@ export class Simulation {
         // Line up behind landing (or departing) traffic once it is well down the runway;
         // takeoff only with the runway clear.
         const offsetNm = intersection ? Math.max(0, lengthM - intersection.remainingM) / 1852 : 0;
-        const blocker = this.runwayBlocker(runway, ac, lineUpOnly ? offsetNm : null);
+        const blocker = this.runwayBlocker(runway, ac, lineUpOnly ? { lineUpAtNm: offsetNm } : { takeoffFromNm: offsetNm });
         if (blocker) {
           return { ok: false, message: `${ac.callsign} unable${lineUpOnly ? ' to line up' : ''}: runway ${runway.id} occupied by ${blocker}` };
         }
@@ -793,16 +1018,175 @@ export class Simulation {
           ac.fromIntersection = intersection?.name ?? null;
           ac.status = 'lineup';
           // Cleared straight for takeoff, the crew lines up without stopping (a rolling start).
-          ac.groundSec = lineUpSec(ac) - (lineUpOnly ? 0 : ROLLING_START_SAVING_SEC);
+          ac.groundSec = Math.max(0, this.tune.lineUpSec - (lineUpOnly ? 0 : this.tune.rollingStartSavingSec));
         }
+        // Arrivals close in to this runway, or one crossing it, go with the clearance.
+        const info = this.arrivalTrafficInfo(runway, ac);
         if (lineUpOnly) {
-          return { ok: true, message: `${ac.callsign}${where ? ` via${where},` : ''} line up and wait runway ${runway.id}` };
+          return { ok: true, message: `${ac.callsign}${where ? ` via${where},` : ''} line up and wait runway ${runway.id}${info}` };
         }
         ac.takeoffCleared = true;
         if (ac.groundSec <= 0) this.startRoll(ac);
-        return { ok: true, message: `${ac.callsign}${where ? ` from${where},` : ''} cleared for takeoff runway ${runway.id}` };
+        return { ok: true, message: `${ac.callsign}${where ? ` from${where},` : ''} cleared for takeoff runway ${runway.id}${info}` };
       }
+      default:
+        return { ok: false, message: `${ac.callsign}: unknown instruction ${(cmd as { type: string }).type}` };
     }
+  }
+
+  /** Wind, developer mode and other session controls; null for ATC instructions. */
+  private applySessionCommand(cmd: Command): CommandResult | null {
+    const s = this.state;
+    const { airport } = this.scenario;
+    switch (cmd.type) {
+      case 'setWind': {
+        if (!Number.isFinite(cmd.direction) || !Number.isFinite(cmd.speed) || cmd.speed < 0 || cmd.speed > 100) {
+          return { ok: false, message: 'Wind: direction 0-360 and speed 0-100 kt' };
+        }
+        s.wind.direction = Math.round(normHeading(cmd.direction));
+        s.wind.speed = Math.round(cmd.speed * 10) / 10;
+        if (cmd.hold !== undefined) this.tune.windFrozen = cmd.hold;
+        this.refreshRunways(s.tick);
+        const dir = String(s.wind.direction).padStart(3, '0');
+        const holding = this.scenario.weather.variable ? (this.tune.windFrozen ? ', held' : ', will keep shifting') : '';
+        return { ok: true, message: `Wind set to ${dir}° ${s.wind.speed} kt${holding}; runways in use ${s.runwaysInUse.join(', ') || 'none'}` };
+      }
+      case 'devTune': {
+        const changed = applyTuning(this.tune, cmd.tuning ?? {});
+        if (changed.length === 0) return { ok: false, message: 'Developer mode: nothing to change' };
+        this.retune();
+        this.refreshRunways(s.tick);
+        const shown = changed.map((k) => `${k} = ${JSON.stringify(this.tune[k])}`).join(', ');
+        return { ok: true, message: `Developer mode: ${shown}` };
+      }
+      case 'devScore': {
+        if (!Number.isFinite(cmd.score)) return { ok: false, message: 'Developer mode: score must be a number' };
+        s.stats.score = Math.round(cmd.score);
+        return { ok: true, message: `Developer mode: score set to ${s.stats.score}` };
+      }
+      case 'devRemove': {
+        const ac = s.aircraft.find((a) => a.callsign === cmd.callsign);
+        if (!ac) return { ok: false, message: `${cmd.callsign}: no such aircraft` };
+        s.aircraft = s.aircraft.filter((a) => a !== ac);
+        return { ok: true, message: `Developer mode: ${ac.callsign} removed` };
+      }
+      case 'devEdit': {
+        const ac = s.aircraft.find((a) => a.callsign === cmd.callsign);
+        if (!ac) return { ok: false, message: `${cmd.callsign}: no such aircraft` };
+        if (ac.status !== 'airborne') return { ok: false, message: `${ac.callsign} is on the ground; only airborne aircraft can be edited` };
+        const num = (v: number | undefined) => v !== undefined && Number.isFinite(v);
+        if (num(cmd.x)) ac.x = cmd.x as number;
+        if (num(cmd.y)) ac.y = cmd.y as number;
+        if (num(cmd.altitude)) {
+          ac.altitude = Math.max(airport.elevation, cmd.altitude as number);
+          ac.targetAltitude = ac.altitude;
+          ac.verticalSpeed = 0;
+        }
+        if (num(cmd.speed)) {
+          ac.speed = Math.max(0, cmd.speed as number);
+          ac.targetSpeed = ac.speed;
+        }
+        if (num(cmd.heading)) {
+          this.cancelApproach(ac);
+          ac.lateralMode = 'heading';
+          ac.route = [];
+          ac.hold = null;
+          ac.heading = normHeading(cmd.heading as number);
+          ac.targetHeading = ac.heading;
+          ac.turnDirection = null;
+        }
+        if (num(cmd.x) || num(cmd.y)) ac.lastCrossTrack = null;
+        return { ok: true, message: `Developer mode: ${ac.callsign} moved to ${ac.x.toFixed(1)}, ${ac.y.toFixed(1)} nm, ${Math.round(ac.altitude)} ft, heading ${fmt3(ac.heading)}, ${Math.round(ac.speed)} kt` };
+      }
+      case 'devSpawn': {
+        const callsign = cmd.callsign.trim().toUpperCase();
+        if (!/^[A-Z][A-Z0-9]{1,7}$/.test(callsign)) return { ok: false, message: `Developer mode: invalid callsign "${cmd.callsign}"` };
+        if (s.aircraft.some((a) => a.callsign === callsign)) return { ok: false, message: `${callsign} already exists` };
+        const data = TYPE_DATA.find((t) => t.type === cmd.aircraftType.toUpperCase());
+        if (!data) return { ok: false, message: `Developer mode: unknown type ${cmd.aircraftType} (have: ${TYPE_DATA.map((t) => t.type).join(', ')})` };
+        const id = this.nextId++;
+        const base = performanceOf({ type: data.type, category: data.category });
+        if (cmd.arrival) {
+          const altitude = cmd.altitude ?? 6000 + altitudeBase(airport);
+          const x = cmd.x ?? 0;
+          const y = cmd.y ?? 0;
+          const heading = normHeading(cmd.heading ?? Math.round(normHeading((Math.atan2(-x, -y) * 180) / Math.PI)));
+          const speed = Math.min(cmd.speed ?? 250, base.maxSpeed);
+          s.aircraft.push(this.newAircraft(id, callsign, data.type, data.category, { x, y, altitude, heading, speed }));
+          s.stats.arrivalsSpawned++;
+          this.events.push({ type: 'spawned', tick: s.tick, callsign, isArrival: true, where: 'developer mode' });
+          return { ok: true, message: `Developer mode: ${callsign} (${data.type}) added at ${x.toFixed(1)}, ${y.toFixed(1)} nm, ${altitude} ft` };
+        }
+        const exits = airport.fixes.filter((f) => f.kind === 'exit');
+        const runway = findRunway(airport, cmd.runway ?? s.runwaysInUse[0] ?? airport.preferredRunways[0] ?? '');
+        if (!runway) return { ok: false, message: 'Developer mode: no runway for the departure' };
+        const exit = cmd.exitFix ? findFix(airport, cmd.exitFix) : exits[0];
+        if (!exit || exit.kind !== 'exit') return { ok: false, message: `Developer mode: ${cmd.exitFix ?? ''} is not an exit fix` };
+        const ac = this.newAircraft(id, callsign, data.type, data.category, {
+          x: runway.thresholdX,
+          y: runway.thresholdY,
+          altitude: airport.elevation,
+          heading: runway.heading,
+          speed: 0,
+        });
+        Object.assign(ac, {
+          isArrival: false,
+          status: 'waiting',
+          targetAltitude: Math.max(5000, Math.ceil((airport.elevation + 2000) / 1000) * 1000),
+          targetSpeed: Math.min(250, base.maxSpeed),
+          runway: runway.id,
+          exitFix: exit.name,
+          exitAltitude: 10000 + altitudeBase(airport),
+        } satisfies Partial<Aircraft>);
+        s.aircraft.push(ac);
+        s.stats.departuresSpawned++;
+        this.events.push({ type: 'spawned', tick: s.tick, callsign, isArrival: false, where: runway.id });
+        return { ok: true, message: `Developer mode: ${callsign} (${data.type}) holding short of runway ${runway.id}, exit ${exit.name}` };
+      }
+      default:
+        return null;
+    }
+  }
+
+  /** A fresh airborne aircraft (developer mode). */
+  private newAircraft(
+    id: number,
+    callsign: string,
+    type: string,
+    category: Aircraft['category'],
+    at: { x: number; y: number; altitude: number; heading: number; speed: number },
+  ): Aircraft {
+    return {
+      id,
+      callsign,
+      type,
+      category,
+      isArrival: true,
+      status: 'airborne',
+      ...at,
+      targetHeading: at.heading,
+      turnDirection: null,
+      targetAltitude: at.altitude,
+      targetSpeed: at.speed,
+      expedite: false,
+      verticalSpeed: 0,
+      groundSec: 0,
+      takeoffCleared: false,
+      aborting: false,
+      lateralMode: 'heading',
+      route: [],
+      runway: null,
+      lastCrossTrack: null,
+      landingCleared: false,
+      fromIntersection: null,
+      turnAltitude: 0,
+      hold: null,
+      exitFix: null,
+      exitAltitude: 0,
+      inConflict: false,
+      conflictWarning: false,
+      spawnTick: this.state.tick,
+    };
   }
 
   /**
@@ -826,8 +1210,8 @@ export class Simulation {
     const runway = ac.runway ?? '';
     if (ac.aborting) return { ok: false, message: `${ac.callsign} is already vacating runway ${runway}` };
     if (ac.status === 'rolling') {
-      const perf = performanceOf(ac);
-      if (ac.speed >= perf.rotateSpeed - V1_MARGIN_KT) {
+      const perf = this.perf(ac);
+      if (ac.speed >= perf.rotateSpeed - this.tune.v1MarginKt) {
         return { ok: false, message: `${ac.callsign} unable, past V1, continuing the takeoff` };
       }
       ac.aborting = true;
@@ -875,6 +1259,15 @@ export function replay(scenario: Scenario, log: readonly LoggedCommand[], ticks:
   }
   sim.drainEvents();
   return sim;
+}
+
+/** Landing aircraft brake to this, then keep it until they need to slow for their exit, kt. */
+const RUNWAY_TAXI_KT = 30;
+/** Knots to metres per second. */
+const KT_MS = 1852 / 3600;
+
+function exitPlan(e: { name: string; distM: number; rapid?: boolean }, speedKt: number): NonNullable<Aircraft['exit']> {
+  return { name: e.name, alongNm: e.distM / 1852, speedKt, rapid: e.rapid === true };
 }
 
 function fmt3(h: number): string {

@@ -94,7 +94,7 @@ export function trySpawnArrival(
       x = -hw; // west edge
       y = -hh + CORNER_INSET_NM + t;
     }
-    const altitude = pick(rng, ARRIVAL_ALTITUDES);
+    const altitude = pick(rng, ARRIVAL_ALTITUDES) + altitudeBase(airport);
     if (isClear(x, y, altitude, traffic)) chosen = { x, y, altitude };
   }
   if (!chosen) {
@@ -153,7 +153,7 @@ export function trySpawnDeparture(
   const typeInfo = pickType(rng, airport, mix);
   const callsign = newCallsign(rng, airport, spawner.usedCallsigns);
   const exit = pick(rng, exits);
-  const exitAltitude = pick(rng, EXIT_ALTITUDES);
+  const exitAltitude = pick(rng, EXIT_ALTITUDES) + altitudeBase(airport);
   timer.spawned++;
   schedule(timer, profile, rng, tick, dt);
 
@@ -239,6 +239,15 @@ export function pickType(rng: RngState, airport: Airport, mix?: FleetMix): TypeD
     if (r < 0) return TYPE_DATA[i];
   }
   return TYPE_DATA[TYPE_DATA.length - 1];
+}
+
+/**
+ * Arrival and exit altitudes are set for a field near sea level; a high field
+ * (Bengaluru, 3,000 ft) shifts them up by its elevation in whole thousands.
+ * 0 for Mumbai (39 ft) and the practice field, so their traffic is unchanged.
+ */
+export function altitudeBase(airport: Airport): number {
+  return Math.round(airport.elevation / 1000) * 1000;
 }
 
 function roundUp(alt: number): number {

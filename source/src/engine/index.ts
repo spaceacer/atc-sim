@@ -13,9 +13,14 @@ export { DEFAULT_MINIMA } from './rules/separation.js';
 export { GLIDEPATH_FT_PER_NM, JOIN_ANGLE, LANDING_CLEARANCE_NM, MIN_JOIN_NM } from './airspace/approach.js';
 export { MIN_LATERAL_NM, MIN_VERTICAL_FT, TOWER_HEIGHT_FT } from './rules/separation.js';
 export { SCORE } from './rules/scoring.js';
+export { DEFAULT_TUNING, TUNING_FIELDS, applyTuning, resolveTuning, type Tuning, type TuningField, type TuningKey } from './tuning.js';
+export { altitudeBase } from './traffic/spawner.js';
 export {
   MAX_TAILWIND_KT,
+  alongRunwayNm,
   blockingStrips,
+  crossingAlongNm,
+  independentParallelPairs,
   findFix,
   findRunway,
   insideBoundary,

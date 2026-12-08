@@ -3,6 +3,7 @@
 
 import type { Airport, Scenario, ScenarioOptions, TrafficProfile, WeatherProfile } from '../engine/types.js';
 import { VABB } from './airports/vabb.js';
+import { VOBL } from './airports/vobl.js';
 import { XDEM } from './airports/xdem.js';
 
 export type Mode = 'approach' | 'ground';
@@ -27,6 +28,14 @@ export const MAPS: readonly MapInfo[] = [
     code: 'VABB',
     blurb: 'Two crossing runways, 09/27 and 14/32. Busy mixed traffic.',
     modes: ['approach', 'ground'],
+  },
+  {
+    id: 'vobl',
+    label: 'Bengaluru Kempegowda',
+    airport: VOBL,
+    code: 'VOBL',
+    blurb: 'Two parallel runways, 09L/27R and 09R/27L. High field, 3,000 ft.',
+    modes: ['approach'],
   },
   {
     id: 'xdem',

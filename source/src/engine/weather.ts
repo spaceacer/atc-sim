@@ -23,9 +23,12 @@ export const WIND_STRENGTHS: Record<WindStrength, { min: number; max: number; ca
 export function initialWind(profile: WeatherProfile, rng: RngState): Wind {
   if (profile.initialWind) return { ...profile.initialWind };
   const s = WIND_STRENGTHS[profile.strength ?? 'moderate'];
+  // Both draws always happen, so setting one of the two never shifts the weather stream.
+  const direction = Math.round(normHeading(nextFloat(rng) * 360));
+  const speed = Math.round(s.min + nextFloat(rng) * (s.max - s.min));
   return {
-    direction: Math.round(normHeading(nextFloat(rng) * 360)),
-    speed: Math.round(s.min + nextFloat(rng) * (s.max - s.min)),
+    direction: profile.initialDirection !== undefined ? normHeading(profile.initialDirection) : direction,
+    speed: profile.initialSpeed !== undefined ? Math.max(0, profile.initialSpeed) : speed,
   };
 }
 
