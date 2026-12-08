@@ -9,6 +9,15 @@ While the major version is 0, a minor release may also change behaviour that
 saved sessions or trained agents rely on; such changes are listed under
 **Changed**.
 
+## 0.24.2 - 2026-12-09
+
+### Changed
+- **Autonomous mode routes arrivals through published waypoints.** An arrival now gets
+  `direct <waypoint>` (a real or reference fix on the map, such as KALYN or NMB) when
+  one lies on its way to the gate with a detour of at most 6 nm, and then turns to the
+  gate. Departures already went direct to their exit fix. Messages say which waypoint
+  and why. Benchmark unchanged (separation losses 0.3 to 0.5 an hour).
+
 ## 0.24.1 - 2026-12-09
 
 ### Changed

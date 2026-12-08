@@ -68,10 +68,14 @@ const MIN_TAKEOFF_GAP_SEC = 80;
 /** Safety look-ahead and the separation it plans to (a little above the 3 nm rule), nm. */
 const LOOKAHEAD_SEC = 90;
 const RESUME_NM = 5;
+const VIA_REACHED_NM = 2.5;
+const VIA_MAX_DETOUR_NM = 6;
 const SAFETY_NM = 3.4;
 const SAFETY_VERTICAL_FT = 960;
 
 interface Mem {
+  /** The published waypoint this arrival is routed through on the way to the gate (chosen once). */
+  via?: string | null;
   /** The stack level this arrival is held to (ft), once it has one. */
   level?: number;
   released?: boolean;
@@ -298,8 +302,17 @@ export class AutonomousController {
         }
       }
 
-      // Otherwise fly to the gate and hold there.
+      // Otherwise fly to the gate (through a published waypoint on the way, if one lies conveniently) and hold there.
       if (a.lateralMode === 'hold') return;
+      if (m.via === undefined) m.via = this.pickVia(airport, a, g);
+      const via = m.via ? airport.fixes.find((f) => f.name === m.via) : undefined;
+      if (via && distance(a.x, a.y, via.x, via.y) < VIA_REACHED_NM) m.via = null;
+      if (via && m.via) {
+        if (a.lateralMode !== 'direct' || a.route[0] !== via.name) {
+          out.push({ command: { type: 'direct', callsign: a.callsign, fixes: [via.name] }, reason: `${a.callsign} direct ${via.name}: routed via the waypoint towards the gate on runway ${rwy.id} final` });
+        }
+        return;
+      }
       if (toGate > 2) {
         const hdg = Math.round(normHeading(bearing(a.x, a.y, g.x, g.y))) || 360;
         if (Math.abs(headingDiff(a.targetHeading, hdg)) >= 3 || a.lateralMode !== 'heading') {
@@ -309,6 +322,23 @@ export class AutonomousController {
         out.push({ command: { type: 'hold', callsign: a.callsign }, reason: `${a.callsign} hold at the gate: ${i === 0 ? 'next in line' : `position ${i + 1}`}` });
       }
     });
+  }
+
+  /** A published waypoint that sits on the way from the aircraft to the gate (a small detour at most), or null. */
+  private pickVia(airport: Airport, a: Aircraft, g: { x: number; y: number }): string | null {
+    const direct = distance(a.x, a.y, g.x, g.y);
+    let best: { name: string; cost: number } | null = null;
+    for (const f of airport.fixes) {
+      if (f.kind === 'exit') continue;
+      const d1 = distance(a.x, a.y, f.x, f.y);
+      const d2 = distance(f.x, f.y, g.x, g.y);
+      // Far enough ahead to be worth it, and clear of the gate itself and the runway area.
+      if (d1 < 6 || d2 < 6 || distance(f.x, f.y, 0, 0) < 3) continue;
+      const cost = d1 + d2 - direct;
+      if (cost > VIA_MAX_DETOUR_NM) continue;
+      if (!best || cost < best.cost) best = { name: f.name, cost };
+    }
+    return best ? best.name : null;
   }
 
   private stepOntoFinal(_state: SimState, a: Aircraft, rwy: RunwayEnd, base: number, out: Planned[], why = 'onto final'): void {
