@@ -9,6 +9,17 @@ While the major version is 0, a minor release may also change behaviour that
 saved sessions or trained agents rely on; such changes are listed under
 **Changed**.
 
+## 0.24.1 - 2026-12-09
+
+### Changed
+- **Autonomous mode lines up the next departure early and fits in more takeoffs.**
+  The next departure now lines up while the previous one is rolling or an arrival is
+  rolling out (as soon as the engine allows), so it can go the moment the runway is
+  free. If an arrival gets too close, or the runway in use changes, a lined-up aircraft
+  cancels and vacates. Takeoff is now cleared with an arrival 150 s out (130 s with an
+  immediate takeoff), down from 170 s and 150 s. Benchmark: about 16 to 17 departures an
+  hour (was 15 to 16) with separation losses unchanged (0.3 to 0.6 an hour).
+
 ## 0.24.0 - 2026-12-08
 
 ### Added

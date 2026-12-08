@@ -58,8 +58,8 @@ const SPACING_DEPARTURE_NM = 10;
 /** Another aircraft closer than this laterally blocks a level change through its altitude, nm. */
 const LEVEL_CLEAR_NM = 6;
 /** Takeoff is cleared when no arrival is closer than this to the threshold in time, s. */
-const TAKEOFF_ETA_SEC = 170;
-const TAKEOFF_ETA_IMMEDIATE_SEC = 150;
+const TAKEOFF_ETA_SEC = 150;
+const TAKEOFF_ETA_IMMEDIATE_SEC = 130;
 /** A departure turns toward its exit fix once this far from the runway and this high above the field. */
 const ROUTE_MIN_NM = 6;
 const ROUTE_MIN_AGL_FT = 2500;
@@ -359,25 +359,50 @@ export class AutonomousController {
       }
     }
 
-    // Takeoff clearance: one at a time.
+    // Takeoff clearance: one at a time, and the next one lines up while the runway is still in use.
+    const onRunway = (a: Aircraft): boolean => a.runway === rwy.id || a.runway === rwy.oppositeId;
     const busy = state.aircraft.some(
-      (a) => (a.status === 'lineup' || a.status === 'rolling' || a.status === 'rollout' || a.aborting || a.vacate !== undefined) && (a.runway === rwy.id || a.runway === rwy.oppositeId),
+      (a) => onRunway(a) && (a.status === 'rolling' || a.status === 'rollout' || a.aborting || a.vacate !== undefined || (a.status === 'lineup' && a.takeoffCleared)),
     );
-    if (busy) return;
     const opp = findRunway(airport, rwy.oppositeId);
     const lengthM = opp ? distance(rwy.thresholdX, rwy.thresholdY, opp.thresholdX, opp.thresholdY) * 1852 : 3000;
     // An aircraft that needs more runway than there is cannot go from here: leave it to the player.
-    const waiting = deps.filter((a) => a.status === 'waiting' && takeoffRunNeeded(a) <= lengthM);
-    if (waiting.length === 0) return;
+    const fits = (a: Aircraft): boolean => takeoffRunNeeded(a) <= lengthM;
+    const lined = deps.filter((a) => a.status === 'lineup' && !a.takeoffCleared && !a.aborting && onRunway(a));
+    const waiting = deps.filter((a) => a.status === 'waiting' && fits(a));
+    if (lined.length === 0 && waiting.length === 0) return;
     const eta = this.nearestArrivalSec(state, rwy, airport.elevation);
     const wait = (a: Aircraft): number => {
       if (!this.last) return 0;
       const sec = departureWakeSec(this.last.category, a.category, false) - (state.tick - this.last.tick) * 0.5;
       return Math.max(0, sec);
     };
-    const ready = [...waiting].sort((a, b) => Number(wait(a) > 0) - Number(wait(b) > 0) || a.spawnTick - b.spawnTick)[0];
-    if (wait(ready) > 0) return;
-    if (this.last && (state.tick - this.last.tick) * 0.5 < MIN_TAKEOFF_GAP_SEC) return;
+    // A lined-up aircraft that cannot safely go (wrong runway after a change, or an arrival too close) leaves the runway.
+    const cancel = lined.find((a) => a.runway !== rwy.id || (eta < TAKEOFF_ETA_IMMEDIATE_SEC && wait(a) <= 0));
+    if (cancel) {
+      out.push({ command: { type: 'goAround', callsign: cancel.callsign }, reason: `${cancel.callsign} cancel the line-up and vacate: ${cancel.runway !== rwy.id ? `runway ${rwy.id} is now in use` : `arrival ${Math.round(eta)} s out`}` });
+      return;
+    }
+    const pool = lined.length > 0 ? lined : waiting;
+    const ready = [...pool].sort((a, b) => Number(wait(a) > 0) - Number(wait(b) > 0) || a.spawnTick - b.spawnTick)[0];
+    const gapWait = this.last ? Math.max(0, MIN_TAKEOFF_GAP_SEC - (state.tick - this.last.tick) * 0.5) : 0;
+    const remaining = Math.max(wait(ready), gapWait);
+    // The engine lets a departure line up once the traffic on the runway is well down it.
+    const wellDown = state.aircraft.every((a) => !onRunway(a) || !(a.status === 'rolling' || a.status === 'rollout' || a.status === 'lineup') || -this.along(a, rwy) >= 0.35);
+    if (busy) {
+      if (!wellDown) return;
+      // Line up behind the departure rolling or the arrival rolling out, when there is time before the next arrival.
+      if (lined.length === 0 && eta >= TAKEOFF_ETA_SEC + remaining + 80) {
+        out.push({ command: { type: 'lineUp', callsign: ready.callsign, runway: rwy.id }, reason: `${ready.callsign} line up and wait ${rwy.id}: next after the aircraft on the runway` });
+      }
+      return;
+    }
+    if (remaining > 0) {
+      if (lined.length === 0 && eta >= TAKEOFF_ETA_SEC + remaining + 20) {
+        out.push({ command: { type: 'lineUp', callsign: ready.callsign, runway: rwy.id }, reason: `${ready.callsign} line up and wait ${rwy.id}: waiting ${Math.round(remaining)} s for wake spacing` });
+      }
+      return;
+    }
     if (eta < TAKEOFF_ETA_IMMEDIATE_SEC) return;
     const immediate = eta < TAKEOFF_ETA_SEC;
     out.push({
