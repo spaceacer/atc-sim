@@ -6,7 +6,7 @@
 // those commands are logged like any other, so replays stay exact.
 
 import { WAKE_DEPARTURE_SEC, WAKE_INTERSECTION_EXTRA_SEC } from './rules/wake.js';
-import { MAX_TAILWIND_KT, REOPEN_TAILWIND_KT } from './airspace/airport.js';
+import { MAX_TAILWIND_KT, REOPEN_TAILWIND_KT, SWITCH_TAILWIND_KT } from './airspace/airport.js';
 import { SCORE } from './rules/scoring.js';
 import { DEFAULT_MINIMA } from './rules/separation.js';
 import { LOOKAHEAD_SEC } from './rules/prediction.js';
@@ -44,6 +44,10 @@ export interface Tuning {
   trafficInfoNm: number;
   maxTailwindKt: number;
   reopenTailwindKt: number;
+  /** A runway in use turns round to its other end once its tailwind exceeds this, kt. */
+  runwaySwitchTailwindKt: number;
+  /** Use both ends of a runway at once (the rule before 0.22.1). */
+  bothDirections: boolean;
   /** Runway ends forced in use (ignores the wind), or null for the normal wind rule. */
   runwaysOverride: string[] | null;
 
@@ -101,6 +105,8 @@ export const DEFAULT_TUNING: Readonly<Tuning> = Object.freeze({
   exitKt: 15,
   maxTailwindKt: MAX_TAILWIND_KT,
   reopenTailwindKt: REOPEN_TAILWIND_KT,
+  runwaySwitchTailwindKt: SWITCH_TAILWIND_KT,
+  bothDirections: false,
   runwaysOverride: null,
   wakeDepartureSec: WAKE_DEPARTURE_SEC,
   wakeIntersectionExtraSec: WAKE_INTERSECTION_EXTRA_SEC,
@@ -163,6 +169,8 @@ export const TUNING_FIELDS: readonly TuningField[] = [
   { group: 'Runways', key: 'trafficInfoNm', label: 'Traffic information within', min: 0, max: 20, step: 0.5, unit: 'nm' },
   { group: 'Runways', key: 'maxTailwindKt', label: 'Runway closes above tailwind', min: 0, max: 50, step: 1, unit: 'kt' },
   { group: 'Runways', key: 'reopenTailwindKt', label: 'Runway reopens at tailwind', min: 0, max: 50, step: 1, unit: 'kt' },
+  { group: 'Runways', key: 'runwaySwitchTailwindKt', label: 'Runway turns round above tailwind', min: 0, max: 50, step: 1, unit: 'kt' },
+  { group: 'Runways', key: 'bothDirections', label: 'Use both ends of a runway' },
 
   { group: 'Wake turbulence', key: 'wakeDepartureSec', label: 'Behind a heavier departure', min: 0, max: 600, step: 10, unit: 's' },
   { group: 'Wake turbulence', key: 'wakeIntersectionExtraSec', label: 'Extra from an intersection', min: 0, max: 600, step: 10, unit: 's' },

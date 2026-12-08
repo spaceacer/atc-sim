@@ -3,19 +3,21 @@
 // Also traffic information in clearances, and runway exits.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Simulation, findRunway, alongRunwayNm, type Aircraft, type Scenario, type SimEvent } from '../src/engine/index.js';
+import { Simulation, findRunway, alongRunwayNm, runwaysInUse, type Aircraft, type Scenario, type SimEvent } from '../src/engine/index.js';
 import { VABB } from '../src/data/airports/vabb.js';
 import { ticks } from './helpers.js';
 
 const NONE = { minIntervalSec: 60, maxIntervalSec: 60, firstSec: 0, max: 0 };
 
-/** Mumbai with no random traffic and calm wind: all four runway ends in use. */
+/** Mumbai with no random traffic and calm wind, all four runway ends in use (both directions on). */
 function mumbai(): Simulation {
   const scenario: Scenario = {
     seed: 7,
     airport: VABB,
     traffic: { arrivals: NONE, departures: NONE },
     weather: { initialWind: { direction: 270, speed: 0 }, variable: false },
+    // Every runway end in use, to test the runway rules in any combination.
+    options: { dev: { bothDirections: true } },
   };
   return new Simulation(scenario);
 }
@@ -193,4 +195,20 @@ test('the glidepath aims at the touchdown zone: about 50 ft over the threshold, 
   }
   assert.ok(atThreshold !== null && atThreshold > 30 && atThreshold < 80, `over the threshold at ${atThreshold} ft AGL`);
   assert.ok(touchdownAt !== null && touchdownAt >= 290 && touchdownAt < 360, `touched down ${touchdownAt} m past the threshold`);
+});
+
+test('one direction per runway: the end into wind, the preferred end in calm, kept through small shifts', () => {
+  const ids = (dir: number, kt: number, prev?: string[]) => runwaysInUse(VABB, { direction: dir, speed: kt }, prev);
+  // 270 at 5 kt: 27 and 32, never 09 or 14 as well.
+  assert.deepEqual(ids(270, 5).sort(), ['27', '32']);
+  // Calm: the preferred ends (27 before 09, 32 before 14).
+  assert.deepEqual(ids(0, 0).sort(), ['27', '32']);
+  // Wind backs to 090 at 2 kt: 27 keeps going (2 kt tailwind), 3 kt turns it round.
+  assert.deepEqual(ids(90, 2, ['27', '32']).filter((r) => r === '27' || r === '09'), ['27']);
+  assert.deepEqual(ids(90, 3, ['27', '32']).filter((r) => r === '27' || r === '09'), ['09']);
+  // The old rule is still there in developer mode.
+  assert.deepEqual(
+    runwaysInUse(VABB, { direction: 270, speed: 0 }, undefined, { maxTailwindKt: 5, reopenTailwindKt: 3, bothDirections: true }).sort(),
+    ['09', '14', '27', '32'],
+  );
 });

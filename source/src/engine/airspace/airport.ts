@@ -9,6 +9,8 @@ const DEG = Math.PI / 180;
 export const MAX_TAILWIND_KT = 5;
 /** A closed runway reopens only when its tailwind is at most this (hysteresis, so gusts do not flip runways), kt. */
 export const REOPEN_TAILWIND_KT = 3;
+/** A runway in use keeps its direction until its tailwind exceeds this, then turns round to the other end, kt. */
+export const SWITCH_TAILWIND_KT = 2;
 
 export function findRunway(airport: Airport, id: string): RunwayEnd | undefined {
   const want = id.toUpperCase();
@@ -42,22 +44,55 @@ export function tailwind(end: RunwayEnd, wind: Wind): number {
   return -wind.speed * Math.cos(headingDiff(end.heading, wind.direction) * DEG);
 }
 
+export interface RunwayLimits {
+  maxTailwindKt: number;
+  reopenTailwindKt: number;
+  /** Keep a runway's direction until its tailwind exceeds this, kt. */
+  runwaySwitchTailwindKt?: number;
+  /** Both ends of one strip in use at once (the old rule); normally only one direction. */
+  bothDirections?: boolean;
+}
+
 /**
- * Runway ends usable with this wind, in airport order. With `previous` (the
- * runways in use until now), a runway stays open up to MAX_TAILWIND_KT but a
- * closed one reopens only at REOPEN_TAILWIND_KT or less.
+ * Runway ends in use with this wind, in airport order.
+ *
+ * Each strip is used in one direction only: the end with more headwind, or in
+ * calm or a pure crosswind the one listed first in `preferredRunways`. With
+ * `previous` (the runways in use until now) the direction in use is kept until
+ * its tailwind exceeds runwaySwitchTailwindKt, so a light wind shift does not
+ * turn the runway round. A runway stays open up to maxTailwindKt, and a closed
+ * one reopens only at reopenTailwindKt or less (hysteresis, so gusts do not
+ * flip runways).
  */
 export function runwaysInUse(
   airport: Airport,
   wind: Wind,
   previous?: readonly string[],
-  limits: { maxTailwindKt: number; reopenTailwindKt: number } = { maxTailwindKt: MAX_TAILWIND_KT, reopenTailwindKt: REOPEN_TAILWIND_KT },
+  limits: RunwayLimits = { maxTailwindKt: MAX_TAILWIND_KT, reopenTailwindKt: REOPEN_TAILWIND_KT },
 ): string[] {
-  return airport.runways
+  const usable = airport.runways.filter((r) => {
+    const tw = tailwind(r, wind);
+    const wasOpen = previous === undefined || previous.includes(r.id);
+    return tw <= (wasOpen ? limits.maxTailwindKt : limits.reopenTailwindKt);
+  });
+  if (limits.bothDirections) return usable.map((r) => r.id);
+  const switchKt = limits.runwaySwitchTailwindKt ?? SWITCH_TAILWIND_KT;
+  const rank = (r: RunwayEnd): number => {
+    const i = airport.preferredRunways.indexOf(r.id);
+    return i < 0 ? airport.preferredRunways.length : i;
+  };
+  return usable
     .filter((r) => {
-      const tw = tailwind(r, wind);
-      const wasOpen = previous === undefined || previous.includes(r.id);
-      return tw <= (wasOpen ? limits.maxTailwindKt : limits.reopenTailwindKt);
+      const opp = usable.find((o) => o.id === r.oppositeId);
+      if (!opp) return true;
+      const was = previous?.includes(r.id) ?? false;
+      const oppWas = previous?.includes(opp.id) ?? false;
+      if (was && !oppWas) return tailwind(r, wind) <= switchKt;
+      if (oppWas && !was) return tailwind(opp, wind) > switchKt;
+      // A fresh choice: more headwind wins; near enough equal, the preferred end.
+      const d = tailwind(r, wind) - tailwind(opp, wind);
+      if (Math.abs(d) > 0.5) return d < 0;
+      return rank(r) < rank(opp);
     })
     .map((r) => r.id);
 }
