@@ -6,7 +6,7 @@ Two modes: **Approach radar** (vector, sequence and clear arrivals and
 departures) and **Ground** (push back, taxi and hold aircraft at Mumbai or on a practice
 airport while the tower and the airborne traffic run automatically).
 
-**Version 0.21.0.** The project follows Semantic Versioning (`MAJOR.MINOR.PATCH`);
+**Version 0.21.1.** The project follows Semantic Versioning (`MAJOR.MINOR.PATCH`);
 what changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 In the approach mode, arrivals enter from any edge of a rectangular airspace at
@@ -23,7 +23,7 @@ Maps: **Mumbai CSMIA (VABB)** with its real crossing runways 09/27 and 14/32,
 ## Play
 
 **No install:** play at <https://spaceacer.github.io/atc-sim/>, or double-click
-`ATC-Sim-0.21.0.html` (everything is inside that one file).
+`ATC-Sim-0.21.1.html` (everything is inside that one file).
 
 The game opens on the **main menu**: pick the airport, the position
 (**Approach radar** or **Ground**, where the airport offers it) and the
@@ -81,7 +81,7 @@ anywhere goes to the command line.
 | `C 3` | Climb or descend to 3,000 ft. Add `X` to expedite (double rate). |
 | `C PUNE` | Direct to a fix. Several fixes make a route: `C OSKAR LOTAV`. After the last fix the aircraft keeps its heading. |
 | `S 210` | Speed 210 kt. |
-| `L 27` | Cleared to land. The runway must be in use, the aircraft within 60° of its heading, at or below 3,000 ft above the field and not past the threshold. It keeps your heading if that meets the centreline at least 3 nm out, otherwise it turns by itself to join (at most 30° off the runway heading). It holds its altitude until established, then follows the glidepath, slows to its type's approach speed and lands. |
+| `L 27` | Cleared to land. The runway must be in use, the aircraft within 60° of its heading, at or below 3,000 ft above the field and not past the threshold. It keeps your heading if that meets the centreline at least 3 nm out, otherwise it turns by itself to join (at most 30° off the runway heading). It holds its altitude until established, then follows the glidepath, slows to its type's approach speed and lands. The glidepath aims at the touchdown zone 300 m past the threshold, like an ILS: about 50 ft over the threshold, touchdown at the aiming point. |
 | `I 27` | Cleared to intercept: the same as `L` by default. With **Settings > Rules > Separate landing clearance** it is the approach clearance only, and `L` must follow before the set distance (2, 4 or 6 nm) or the aircraft goes around. |
 | `W` | Line up and wait. Lining up takes 10 s, and the aircraft only appears on the scope once it is lined up (the strip counts down); a `T` given while lining up starts the roll once lined up, and `T` from holding short is a rolling start, 4 s quicker. `W 32` lines up on another runway; `W 27 N4` lines up at an intersection. Allowed behind a landing aircraft (or a departure) on the same runway once it is 600 m or more beyond the line-up point; takeoff waits until the runway is clear. Multiple line-ups: a departure can line up 600 m or more behind (or ahead of) another one lined up and waiting on the same runway, so a small aircraft at an intersection can go first while a heavy lines up at the threshold behind it. Never ahead of one cleared to roll. |
 | `T` | Cleared for takeoff (from holding short or lined up). `T 32` uses another runway; `T 27 N4` departs from an intersection part-way down, if enough runway is left for the type. Refused while wake turbulence spacing runs (see Rules). A departure lined up and waiting behind does not stop it. |
@@ -113,8 +113,8 @@ runway heading until 500 ft.
   2.5 nm or less from the threshold while the runway (or one crossing it) is
   occupied by an aircraft lined up, rolling, aborting or rolling out turns both
   aircraft orange; at 1 nm or less it is a **runway conflict** (red, -20, once
-  per pair). The pilot still goes around at the threshold if the runway is not
-  clear by then (-5). A departure is safe once airborne; sending one off, or
+  per pair). The pilot still goes around at touchdown (300 m past the threshold) if the
+  runway is not clear by then (-5). A departure is safe once airborne; sending one off, or
   lining one up, with an arrival close in is what causes it.
 - **Runways:** one aircraft at a time on a runway (09/27 and 14/32 cross at
   Mumbai; see crossing runways above). An arrival reaching an occupied runway
@@ -343,7 +343,7 @@ every command with its tick. **Load saved session or scenario** (main menu) repl
 to the saved moment (paused), reproducing the exact state. A scenario file is the same
 format with no commands; examples are in `scenarios/`. Files record the simulator version that saved them
 (`appVersion`). Saving does not work inside the hosted claude.ai
-page (downloads are blocked there); use `ATC-Sim-0.21.0.html` or `npm run dev`.
+page (downloads are blocked there); use `ATC-Sim-0.21.1.html` or `npm run dev`.
 
 ## Python and AI training
 

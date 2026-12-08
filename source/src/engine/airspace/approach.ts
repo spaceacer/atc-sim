@@ -15,8 +15,11 @@
 //     to join, at most JOIN_ANGLE degrees, like a pilot cleared for the approach.
 //  3. On reaching the centreline (with a lead for its turn radius) it turns onto
 //     it ("localizer captured"), tracks it, follows a 3 degree glidepath down and slows.
-//  4. At the threshold it touches down if low enough (then rolls out, see
-//     Simulation.landingRollout), otherwise it flies a missed approach.
+//  4. The glidepath aims at the touchdown zone, TOUCHDOWN_ZONE_M past the
+//     threshold (like an ILS: about 50 ft over the threshold). Crossing the
+//     threshold too high or off the centreline is a missed approach; otherwise
+//     it flies on over the runway and touches down in the touchdown zone (then
+//     rolls out, see Simulation.landingRollout).
 //     An aircraft that reaches the threshold without having lined up goes around too.
 
 import type { Aircraft, Airport, RunwayEnd, Wind } from '../types.js';
@@ -43,6 +46,8 @@ export const JOIN_ANGLE = 30;
 export const MIN_JOIN_NM = 3;
 /** A new approach clearance needs the aircraft at least this far out along the approach, nm. */
 const MIN_CLEARANCE_ALONG = 0.5;
+/** Glidepath aiming point and touchdown, metres past the threshold (ICAO Annex 14 aiming point: 300 m on runways over 2,400 m). */
+export const TOUCHDOWN_ZONE_M = 300;
 /** Above this height at the threshold the aircraft goes around, ft. */
 export const MAX_THRESHOLD_HEIGHT = 200;
 /** Speed held on the centreline until close in, kt. */
@@ -106,6 +111,7 @@ export function updateApproachGuidance(
   ac: Aircraft,
   airport: Airport,
   perf: Performance,
+  touchdownZoneM = TOUCHDOWN_ZONE_M,
 ): ApproachOutcome {
   if ((ac.lateralMode !== 'approach' && ac.lateralMode !== 'localizer') || ac.runway === null) return NONE;
   const runway = findRunway(airport, ac.runway);
@@ -148,7 +154,8 @@ export function updateApproachGuidance(
   // Established on the centreline.
   trackCentreline(ac, runway.heading, rel.crossTrack);
 
-  const glidepathAlt = airport.elevation + Math.max(0, rel.alongTrack) * GLIDEPATH_FT_PER_NM;
+  // Aimed at the touchdown zone: about 50 ft over the threshold, 0 ft AGL at the aiming point.
+  const glidepathAlt = airport.elevation + Math.max(0, rel.alongTrack + touchdownZoneM / 1852) * GLIDEPATH_FT_PER_NM;
   // Descend to the glidepath if above it; if below, keep the assigned altitude until it is met.
   ac.targetAltitude = Math.min(ac.targetAltitude, glidepathAlt);
   ac.expedite = false;
@@ -163,7 +170,12 @@ export function updateApproachGuidance(
  * Also ends approaches that cannot continue: on final without a landing
  * clearance by LANDING_CLEARANCE_NM, or past the threshold without having lined up.
  */
-export function checkThreshold(ac: Aircraft, airport: Airport, landingClearanceNm: number | null = LANDING_CLEARANCE_NM): ApproachOutcome {
+export function checkThreshold(
+  ac: Aircraft,
+  airport: Airport,
+  landingClearanceNm: number | null = LANDING_CLEARANCE_NM,
+  touchdownZoneM = TOUCHDOWN_ZONE_M,
+): ApproachOutcome {
   if ((ac.lateralMode !== 'localizer' && ac.lateralMode !== 'approach') || ac.runway === null) return NONE;
   const runway = findRunway(airport, ac.runway);
   if (!runway) return NONE;
@@ -176,12 +188,17 @@ export function checkThreshold(ac: Aircraft, airport: Airport, landingClearanceN
   }
   if (rel.alongTrack > 0) return NONE;
 
+  // Over the runway: the threshold check applies until the aiming point (scaled down the glidepath).
+  const tdz = touchdownZoneM / 1852;
   const height = ac.altitude - airport.elevation;
-  if (height <= MAX_THRESHOLD_HEIGHT && Math.abs(rel.crossTrack) < 0.3) {
-    return { kind: 'landed', runway: runway.id };
+  const maxHeight = MAX_THRESHOLD_HEIGHT + Math.min(0, rel.alongTrack) * GLIDEPATH_FT_PER_NM;
+  const tooHigh = height > Math.max(MAX_THRESHOLD_HEIGHT * 0.5, maxHeight);
+  if (tooHigh || Math.abs(rel.crossTrack) >= 0.3) {
+    const reason = tooHigh ? `too high at threshold (${Math.round(height)} ft)` : 'not aligned with runway';
+    return { kind: 'missed', runway: runway.id, reason };
   }
-  const reason = height > MAX_THRESHOLD_HEIGHT ? `too high at threshold (${Math.round(height)} ft)` : 'not aligned with runway';
-  return { kind: 'missed', runway: runway.id, reason };
+  // Touchdown in the touchdown zone.
+  return rel.alongTrack <= -tdz ? { kind: 'landed', runway: runway.id } : NONE;
 }
 
 /** Put an aircraft into a missed approach: runway heading, climb to 3,000 ft. */
