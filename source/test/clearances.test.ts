@@ -53,7 +53,8 @@ test('separate clearances: cleared to intercept, established and descending, but
   const threshold = XDEM.runways.find((r) => r.id === '27')!.thresholdX;
   assert.ok(Math.abs(ac.x - threshold - LANDING_CLEARANCE_NM) < 0.3, `went around ${ac.x - threshold} nm out`);
   assert.equal(sim.getState().stats.missedApproaches, 1);
-  assert.equal(sim.getState().stats.score, -5);
+  assert.equal(sim.getState().stats.score, 0, "no landing clearance: counted, not penalised (0.23.2)");
+  assert.equal(sim.getState().stats.missedApproaches, 1);
 });
 
 test('default: I lands by itself, exactly like L', () => {
@@ -110,4 +111,31 @@ test('departures cannot be cleared to intercept', () => {
   sim.addAircraft({ callsign: 'DEP1', x: 10, y: 0, altitude: 3000, heading: 270, isArrival: false });
   const r = sim.command({ type: 'intercept', callsign: 'DEP1', runway: '27' });
   assert.equal(r.ok, false);
+});
+
+test('go-around scoring (0.23.2): free when ATC orders it, -5 only when the runway is still occupied', () => {
+  const sim = emptySim();
+  const a = sim.addAircraft({ callsign: 'ARR1', x: 6, y: 0, altitude: 1800, heading: 270, speed: 160 });
+  sim.command({ type: 'land', callsign: 'ARR1', runway: '27' });
+  sim.run(ticks(30, sim));
+  assert.equal(sim.command({ type: 'goAround', callsign: 'ARR1' }).ok, true);
+  const ev = sim.drainEvents().find((e) => e.type === 'missedApproach');
+  assert.ok(ev && ev.type === 'missedApproach' && !ev.penalised);
+  assert.equal(sim.getState().stats.score, 0);
+  assert.equal(sim.getState().stats.missedApproaches, 1);
+  void a;
+
+  const sim2 = emptySim();
+  sim2.addAircraft({ callsign: 'DEP1', x: 0.9, y: 0, altitude: 0, heading: 270, speed: 0, isArrival: false, status: 'waiting', runway: '27', exitFix: 'BRAVO', exitAltitude: 9000 });
+  sim2.command({ type: 'lineUp', callsign: 'DEP1' });
+  sim2.addAircraft({ callsign: 'ARR1', x: 6, y: 0, altitude: 1800, heading: 270, speed: 160 });
+  sim2.command({ type: 'land', callsign: 'ARR1', runway: '27' });
+  let penalised: boolean | null = null;
+  for (let i = 0; i < ticks(180, sim2) && penalised === null; i++) {
+    sim2.step();
+    for (const e of sim2.drainEvents()) if (e.type === 'missedApproach') penalised = e.penalised;
+  }
+  assert.equal(penalised, true);
+  // -20 for the runway conflict (arrival within 1 nm of an occupied runway), -5 for the go-around.
+  assert.equal(sim2.getState().stats.score, -25);
 });

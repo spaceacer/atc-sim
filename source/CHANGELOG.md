@@ -9,6 +9,19 @@ While the major version is 0, a minor release may also change behaviour that
 saved sessions or trained agents rely on; such changes are listed under
 **Changed**.
 
+## 0.23.2 - 2026-12-08
+
+### Changed
+- **Go-arounds cost points only for a separation issue.** A go-around because
+  the runway is still occupied at touchdown (runway separation lost) still costs
+  -5. A go-around you order with `A`, and one from an approach that could not be
+  completed (too high or not aligned at the threshold, no landing clearance in
+  time), is still counted in the stats but costs nothing. The `missedApproach`
+  event has a new `penalised` flag, and Messages say "(no penalty)". The AI
+  reward follows the score, so agents are no longer penalised for safety
+  go-arounds. Ground mode is unchanged (its only go-around is for an occupied
+  runway).
+
 ## 0.23.1 - 2026-12-08
 
 ### Fixed

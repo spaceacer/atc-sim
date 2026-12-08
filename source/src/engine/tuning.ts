@@ -179,7 +179,7 @@ export const TUNING_FIELDS: readonly TuningField[] = [
   { group: 'Scoring', key: 'scoreDeparted', label: 'Good departure', min: -1000, max: 1000, step: 1 },
   { group: 'Scoring', key: 'scoreWrongExit', label: 'Departure leaving wrongly', min: -1000, max: 1000, step: 1 },
   { group: 'Scoring', key: 'scoreSeparationLoss', label: 'Separation loss / runway conflict', min: -1000, max: 1000, step: 1 },
-  { group: 'Scoring', key: 'scoreMissedApproach', label: 'Go-around', min: -1000, max: 1000, step: 1 },
+  { group: 'Scoring', key: 'scoreMissedApproach', label: 'Go-around (runway occupied)', min: -1000, max: 1000, step: 1 },
   { group: 'Scoring', key: 'scoreLeftAirspace', label: 'Arrival leaving the airspace', min: -1000, max: 1000, step: 1 },
   { group: 'Scoring', key: 'exitFixToleranceNm', label: 'Exit fix tolerance', min: 0, max: 50, step: 1, unit: 'nm' },
 

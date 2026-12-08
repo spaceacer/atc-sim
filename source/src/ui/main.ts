@@ -473,8 +473,8 @@ function handleEvents(events: SimEvent[]): void {
         dropSelectionIfGone();
         break;
       case 'missedApproach':
-        flashScore($('score-box'), 'bad');
-        log(`${e.callsign} going around from ${e.runway}: ${e.reason}`, 'warn');
+        if (e.penalised) flashScore($('score-box'), 'bad');
+        log(`${e.callsign} going around from ${e.runway}: ${e.reason}${e.penalised ? '' : ' (no penalty)'}`, 'warn');
         if (settings.pauseOnGoAround) pauseFor(`${e.callsign} go-around`);
         break;
       case 'leftAirspace':
