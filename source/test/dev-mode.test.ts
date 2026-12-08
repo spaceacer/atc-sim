@@ -20,11 +20,14 @@ test('devTune changes scoring at once and is clamped to its range', () => {
   assert.equal(r.ok, true, r.message);
   assert.equal(sim.getTuning().scoreMissedApproach, -50);
   assert.equal(sim.getTuning().lineUpSec, 120);
+  // A go-around for a runway still occupied at touchdown costs the tuned amount.
+  sim.addAircraft({ callsign: 'DEP1', x: 0.9, y: 0, altitude: 0, heading: 270, speed: 0, isArrival: false, status: 'waiting', runway: '27', exitFix: 'BRAVO', exitAltitude: 9000 });
+  sim.command({ type: 'lineUp', callsign: 'DEP1' });
   const ac = sim.addAircraft({ callsign: 'TST1', x: 6, y: 0, altitude: 1800, heading: 270, speed: 160 });
   sim.command({ type: 'land', callsign: 'TST1', runway: '27' });
-  for (let i = 0; i < ticks(30, sim); i++) sim.step();
-  sim.command({ type: 'goAround', callsign: 'TST1' });
-  assert.equal(sim.getState().stats.score, -50);
+  for (let i = 0; i < ticks(180, sim) && sim.getState().stats.missedApproaches === 0; i++) sim.step();
+  assert.equal(sim.getState().stats.missedApproaches, 1);
+  assert.equal(sim.getState().stats.score, -50 - 20, 'tuned go-around, plus the runway conflict');
   assert.equal(ac.status, 'airborne');
   // Session commands are logged but are not ATC instructions.
   assert.equal(sim.getState().stats.commandsIssued, 2);

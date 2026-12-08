@@ -330,7 +330,8 @@ export type SimEvent =
   | { type: 'runwayReassigned'; tick: number; callsign: string; from: string; to: string }
   | { type: 'touchdown'; tick: number; callsign: string; runway: string; exit?: string }
   | { type: 'landed'; tick: number; callsign: string; runway: string; exit?: string; speedKt?: number }
-  | { type: 'missedApproach'; tick: number; callsign: string; runway: string; reason: string }
+  /** `penalised`: it cost points (only a go-around for a separation issue: the runway still occupied). */
+  | { type: 'missedApproach'; tick: number; callsign: string; runway: string; reason: string; penalised: boolean }
   | { type: 'departed'; tick: number; callsign: string; fix: string }
   | { type: 'wrongExit'; tick: number; callsign: string; reason: string }
   | { type: 'leftAirspace'; tick: number; callsign: string }

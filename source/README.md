@@ -6,7 +6,7 @@ Two modes: **Approach radar** (vector, sequence and clear arrivals and
 departures) and **Ground** (push back, taxi and hold aircraft at Mumbai or on a practice
 airport while the tower and the airborne traffic run automatically).
 
-**Version 0.23.1.** The project follows Semantic Versioning (`MAJOR.MINOR.PATCH`);
+**Version 0.23.2.** The project follows Semantic Versioning (`MAJOR.MINOR.PATCH`);
 what changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 In the approach mode, arrivals enter from the edge of a rectangular airspace
@@ -24,7 +24,7 @@ Maps: **Mumbai CSMIA (VABB)** with its real crossing runways 09/27 and 14/32,
 ## Play
 
 **No install:** play at <https://spaceacer.github.io/atc-sim/>, or double-click
-`ATC-Sim-0.23.1.html` (everything is inside that one file).
+`ATC-Sim-0.23.2.html` (everything is inside that one file).
 
 The game opens on the **main menu**: pick the airport, the position
 (**Approach radar** or **Ground**, where the airport offers it) and the
@@ -169,7 +169,9 @@ runway heading until 500 ft.
   points.
 
 Scoring: landing +10 (when the aircraft turns off the runway, or stops where there are no exits), good departure +10, separation
-loss -20 (per pair, when it starts), go-around -5, departure leaving wrongly
+loss -20 (per pair, when it starts), go-around for a runway still occupied at
+touchdown -5 (a go-around you order with `A`, or one from an approach that could
+not be completed, is counted but costs nothing), departure leaving wrongly
 -10, arrival leaving the airspace -10. Values live in `src/engine/rules/scoring.ts`.
 
 ## Navigation data
@@ -392,7 +394,7 @@ every command with its tick. **Load saved session or scenario** (main menu) repl
 to the saved moment (paused), reproducing the exact state. A scenario file is the same
 format with no commands; examples are in `scenarios/`. Files record the simulator version that saved them
 (`appVersion`). Saving does not work inside the hosted claude.ai
-page (downloads are blocked there); use `ATC-Sim-0.23.1.html` or `npm run dev`.
+page (downloads are blocked there); use `ATC-Sim-0.23.2.html` or `npm run dev`.
 
 ## Python and AI training
 
@@ -427,7 +429,7 @@ print(info["stats"])
 - **Episodes:** 60 simulated minutes by default; the agent acts every 20
   ticks (10 s). Seeds make every episode reproducible.
 - **Reward:** the change in game score each step (landing +10, good departure
-  +10, separation loss -20, go-around -5, bad exit -10). Optional penalties for
+  +10, separation loss -20, go-around for an occupied runway -5, bad exit -10). Optional penalties for
   rejected commands and conflict alerts (`reward={"rejected_command": -1,
   "conflict_warning": -2}`).
 - **Observations:** `vector` is 1,197 float32 values: 32 aircraft slots x 37

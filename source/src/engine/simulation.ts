@@ -233,7 +233,7 @@ export class Simulation {
         const runway = findRunway(airport, outcome.runway);
         const blocker = runway ? this.runwayBlocker(runway, ac) : null;
         if (runway && blocker) {
-          this.missedApproach(ac, runway, `runway occupied by ${blocker}`, tick);
+          this.missedApproach(ac, runway, `runway occupied by ${blocker}`, tick, true);
         } else if (runway) {
           // Touchdown: roll out along the runway, occupying it until stopped.
           ac.status = 'rollout';
@@ -698,12 +698,18 @@ export class Simulation {
     return worst;
   }
 
-  private missedApproach(ac: Aircraft, runway: RunwayEnd, reason: string, tick: number): void {
+  /**
+   * Go around. Only a separation issue costs points (the runway still occupied at
+   * touchdown: runway separation lost). A go-around ATC orders for safety (A), or one
+   * from an approach that could not be completed (too high, not aligned, no landing
+   * clearance), is counted but not penalised.
+   */
+  private missedApproach(ac: Aircraft, runway: RunwayEnd, reason: string, tick: number, separation = false): void {
     startMissedApproach(ac, this.scenario.airport, runway.heading);
     const s = this.state;
     s.stats.missedApproaches++;
-    s.stats.score += this.tune.scoreMissedApproach;
-    this.events.push({ type: 'missedApproach', tick, callsign: ac.callsign, runway: runway.id, reason });
+    if (separation) s.stats.score += this.tune.scoreMissedApproach;
+    this.events.push({ type: 'missedApproach', tick, callsign: ac.callsign, runway: runway.id, reason, penalised: separation });
   }
 
   private leaveAirspace(ac: Aircraft, tick: number): void {
