@@ -14,6 +14,7 @@ import {
   type Tuning,
   type TuningField,
 } from '../engine/index.js';
+import { AUTO_FIELDS, DEFAULT_PARAMS, type AutoParams } from '../autonomy/controller.js';
 
 export interface DevHost {
   sim: () => Simulation;
@@ -23,6 +24,8 @@ export interface DevHost {
   /** Speed control beyond the slider (x real time; 0 = pause). */
   setSpeed: (x: number | 'max') => void;
   /** Next click on the scope goes to `cb` (scope nm) instead of selecting; null cancels. */
+  /** Autonomous controller settings (kept in the browser, applied at once). */
+  auto: { params: () => AutoParams; set: (p: Partial<AutoParams>) => void; reset: () => void };
   armPick: (cb: ((p: { x: number; y: number }) => void) | null) => void;
 }
 
@@ -30,6 +33,7 @@ export class DevPanel {
   readonly el: HTMLDialogElement;
   private readonly body: HTMLDivElement;
   private tuningInputs = new Map<string, HTMLInputElement>();
+  private autoInputs = new Map<string, HTMLInputElement>();
   private selBox!: HTMLDivElement;
   private selJson!: HTMLPreElement;
   private selFields = new Map<string, HTMLInputElement>();
@@ -87,6 +91,7 @@ export class DevPanel {
   reset(): void {
     this.body.replaceChildren();
     this.tuningInputs.clear();
+    this.autoInputs.clear();
     this.selFields.clear();
     this.selFor = null;
     this.build();
@@ -104,6 +109,7 @@ export class DevPanel {
       groups.set(f.group, g);
     }
     for (const [title, fields] of groups) this.body.append(this.tuningSection(title, fields));
+    this.body.append(this.autoSection());
     const reset = btn('Reset all rules to normal', 'link', () => {
       const all: Partial<Tuning> = { ...DEFAULT_TUNING, runwaysOverride: null };
       this.host.command({ type: 'devTune', callsign: '', tuning: all });
@@ -306,8 +312,39 @@ export class DevPanel {
     return fs;
   }
 
+  /** The autonomous controller's own settings (the Auto button): spacing, departure gaps, flow control, holding point. */
+  private autoSection(): HTMLElement {
+    const fs = section('Autonomous controller (Auto)');
+    fs.classList.add('dev-tuning');
+    for (const f of AUTO_FIELDS) {
+      const n = num(f.label + (f.unit ? ` (${f.unit})` : ''), f.min, f.max, f.step);
+      n.label.classList.add('dev-num');
+      n.input.title = `Tuned default: ${DEFAULT_PARAMS[f.key]}`;
+      n.input.addEventListener('change', () => {
+        const v = Number(n.input.value);
+        if (n.input.value === '' || !Number.isFinite(v)) return;
+        this.host.auto.set({ [f.key]: Math.min(f.max, Math.max(f.min, v)) });
+        this.refresh(true);
+      });
+      this.autoInputs.set(f.key, n.input);
+      fs.append(n.label);
+    }
+    const note = document.createElement('p');
+    note.className = 'dev-note';
+    note.textContent = 'Applies at the controller\'s next step. The commands it sends are saved with the session, so replays stay exact. Safe limits only: the safety layer cannot be switched off.';
+    fs.append(note, btn('Reset to tuned defaults', 'link', () => { this.host.auto.reset(); this.refresh(true); }));
+    return fs;
+  }
+
   private refresh(full: boolean): void {
     const sim = this.host.sim();
+    const ap = this.host.auto.params();
+    for (const [k, input] of this.autoInputs) {
+      if (!full && document.activeElement === input) continue;
+      const v = ap[k as keyof AutoParams];
+      input.value = String(v);
+      input.closest('label')?.classList.toggle('changed', v !== DEFAULT_PARAMS[k as keyof AutoParams]);
+    }
     const t = sim.getTuning();
     for (const [k, input] of this.tuningInputs) {
       if (!full && document.activeElement === input) continue;

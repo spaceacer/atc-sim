@@ -9,6 +9,30 @@ While the major version is 0, a minor release may also change behaviour that
 saved sessions or trained agents rely on; such changes are listed under
 **Changed**.
 
+## 0.25.0 - 2026-12-09
+
+### Added
+- **Auto settings in Developer mode.** A new "Autonomous controller (Auto)" section lists
+  every number Auto works with: flow-control limit, holding point, join distance, release
+  gaps, takeoff gaps, safety-layer margins and speeds. Changes apply at the controller's next
+  step, are kept in the browser, and "Reset to tuned defaults" restores the shipped values. The
+  commands Auto sends are saved with the session, so replays stay exact.
+- **`npm run tune`**, an offline tuner: it replays seeded hours on all three airports at normal
+  and busy traffic, scores each run (aircraft moved, minus heavy penalties for separation
+  losses, go-arounds and wrong exits), searches Auto's settings with a seeded hill climb and
+  then checks the result on seeds it never trained on. In this release it did not find
+  settings that beat the shipped ones on unseen seeds (it overfits the training seeds), so the
+  defaults are unchanged; the tool is there to try again with more seeds.
+
+### Changed
+- **Auto holds off to the side of the final approach.** The holding stack is no longer on the
+  extended centreline: it sits about 19 nm out and 5 nm to one side, the holds turn away from
+  final, and the lowest aircraft is released on a heading that joins the centreline at no more
+  than 30 degrees, about 10 nm out. Benchmark (normal traffic): about 7 landings and 18 to 19
+  departures an hour (before: 8 and 17), separation losses 0.2 to 0.5 an hour. A hold pattern
+  can still swing to within about 0.3 nm of the centreline, 1,000 ft or more above the aircraft
+  on final.
+
 ## 0.24.2 - 2026-12-09
 
 ### Changed

@@ -6,7 +6,7 @@ Two modes: **Approach radar** (vector, sequence and clear arrivals and
 departures) and **Ground** (push back, taxi and hold aircraft at Mumbai or on a practice
 airport while the tower and the airborne traffic run automatically).
 
-**Version 0.24.2.** The project follows Semantic Versioning (`MAJOR.MINOR.PATCH`);
+**Version 0.25.0.** The project follows Semantic Versioning (`MAJOR.MINOR.PATCH`);
 what changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 In the approach mode, arrivals enter from the edge of a rectangular airspace
@@ -24,7 +24,7 @@ Maps: **Mumbai CSMIA (VABB)** with its real crossing runways 09/27 and 14/32,
 ## Play
 
 **No install:** play at <https://spaceacer.github.io/atc-sim/>, or double-click
-`ATC-Sim-0.24.2.html` (everything is inside that one file).
+`ATC-Sim-0.25.0.html` (everything is inside that one file).
 
 The game opens on the **main menu**: pick the airport, the position
 (**Approach radar** or **Ground**, where the airport offers it) and the
@@ -182,9 +182,10 @@ ordinary commands, obeys every aircraft limit, and its commands are saved with t
 session. Messages list each command with the reason, prefixed `AUTO`.
 
 - **How it works.** Arrivals are metered (at most 3 in the airspace, set through the
-  developer tuning `arrivalCap`), fly to a gate 13 nm out on the runway in use and hold
-  in a stack with 1,000 ft between levels. The lowest aircraft is released onto final
-  when the gap to the one ahead is at least 6.5 nm (10 nm if a departure is waiting).
+  developer tuning `arrivalCap`), fly to a holding point about 19 nm out and 5 nm to
+  the side of the runway in use (clear of the final) and hold in a stack with 1,000 ft
+  between levels. The lowest aircraft is released on a heading that joins the centreline
+  about 10 nm out when the gap to the one ahead is at least 6.5 nm (10 nm if a departure is waiting).
   Departures go when the runway is clear, wake spacing is met and no arrival is within
   about 170 s. A safety layer predicts 90 s ahead and levels off, turns or slows the
   aircraft that would lose separation.
@@ -192,10 +193,11 @@ session. Messages list each command with the reason, prefixed `AUTO`.
 - **Taking over.** Send any command to an aircraft and it is yours; the controller
   keeps clear of it. `AUTO <callsign>` hands it back. Turning Auto off returns full
   control. The score box is labelled "autonomous play" while Auto is on.
-- **Limits (0.24.2).** Approach mode only; it does not yet reach zero separation
+- **Limits (0.25.0).** Approach mode only; it does not yet reach zero separation
   losses (0.2-0.6 an hour in testing), and one runway at a time is used. Flow control
   and runway-mode behaviour per airport, optimised paths and a Learning mode are
   planned.
+- **Settings.** Developer mode has an "Autonomous controller (Auto)" section with every number above; "Reset to tuned defaults" restores them. `npm run tune` is an offline tuner that searches them on seeded hours (see CHANGELOG 0.25.0).
 - **Benchmark.** `npm run auto -- --map vabb --traffic normal --seeds 10`
   (`--seed N --verbose` prints every command and loss).
 
@@ -419,7 +421,7 @@ every command with its tick. **Load saved session or scenario** (main menu) repl
 to the saved moment (paused), reproducing the exact state. A scenario file is the same
 format with no commands; examples are in `scenarios/`. Files record the simulator version that saved them
 (`appVersion`). Saving does not work inside the hosted claude.ai
-page (downloads are blocked there); use `ATC-Sim-0.24.2.html` or `npm run dev`.
+page (downloads are blocked there); use `ATC-Sim-0.25.0.html` or `npm run dev`.
 
 ## Python and AI training
 
