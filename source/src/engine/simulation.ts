@@ -290,7 +290,9 @@ export class Simulation {
 
     // 4. New traffic.
     const { traffic } = this;
-    const arrival = this.tune.arrivalsPaused
+    const cap = this.tune.arrivalCap;
+    const arrivalsHeldBack = cap > 0 && s.aircraft.reduce((n, a) => n + (a.isArrival && a.status === 'airborne' ? 1 : 0), 0) >= cap;
+    const arrival = this.tune.arrivalsPaused || arrivalsHeldBack
       ? null
       : trySpawnArrival(this.spawner, this.rng, this.spawnProfile(traffic.arrivals), airport, s.aircraft, tick, DT, this.nextId, traffic.mix);
     if (arrival) {

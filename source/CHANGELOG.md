@@ -9,6 +9,32 @@ While the major version is 0, a minor release may also change behaviour that
 saved sessions or trained agents rely on; such changes are listed under
 **Changed**.
 
+## 0.24.0 - 2026-12-08
+
+### Added
+- **Autonomous ATC mode (Approach radar).** A new **Auto** button in the left rail
+  hands the traffic to a computer controller, so you can watch. It sends only
+  ordinary commands (heading, altitude, speed, hold, direct, land, take off), so
+  every aircraft limit and rule still applies, and saved sessions and replays work
+  as before. Its method, "stack and release": arrivals fly to a gate 13 nm out on the
+  extended centreline and hold at levels 1,000 ft apart, the lowest is released when
+  the gap behind the one ahead is large enough, and departures are cleared when the
+  runway is clear, wake spacing is met and no arrival is close. A safety layer looks
+  90 s ahead and levels off, turns or slows an aircraft that would lose separation.
+  Each command appears in Messages with its reason ("AUTO ...").
+  Send a command to any aircraft to take it over (the controller then keeps clear of
+  it); `AUTO <callsign>` hands it back. Switching Auto off gives you full control. The
+  score box is labelled "autonomous play" while it is on. Measured over 10 one-hour
+  runs per airport (light and normal traffic): about 8-9 landings and 11-15
+  departures an hour with 0.2-0.6 separation losses an hour (not zero yet), and no
+  rejected commands.
+- **`npm run auto`** runs the controller headless for benchmarking
+  (`-- --map vabb --traffic normal --seeds 10`, add `--seed N --verbose` for a log).
+- **Developer tuning: "Most arrivals in the airspace at once"** (`arrivalCap`,
+  0 = no limit, the default). New arrivals wait outside while this many are airborne
+  (flow control). The default leaves the game unchanged. The autonomous controller
+  sets it to 3 and resets it when switched off.
+
 ## 0.23.2 - 2026-12-08
 
 ### Changed

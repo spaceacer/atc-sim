@@ -16,6 +16,7 @@ import { applyTheme } from './theme.js';
 import { initAnalytics, minutesBucket, scoreBucket, track } from './analytics.js';
 import { RunwayInset, type InsetOptions } from './runwayInset.js';
 import { DevPanel } from './devPanel.js';
+import { AutonomousController, CONTROL_SEC } from '../autonomy/controller.js';
 import { SpeedBar } from './speedBar.js';
 import {
   beep,
@@ -121,6 +122,31 @@ devBtn.addEventListener('click', () => {
   devPanel.toggle();
   devBtn.setAttribute('aria-pressed', String(devPanel.open));
 });
+// Autonomous mode: an add-on that sends ordinary commands, like the player does.
+const autoBtn = $<HTMLButtonElement>('auto-btn');
+let autoCtl: AutonomousController | null = null;
+const AUTO_EVERY_TICKS = Math.round(CONTROL_SEC / DT);
+function setAuto(on: boolean): void {
+  if (on === (autoCtl !== null)) return;
+  autoBtn.setAttribute('aria-pressed', String(on));
+  $('score-box').title = on ? 'Score (autonomous play)' : '';
+  if (on) {
+    autoCtl = new AutonomousController();
+    log('Autonomous controller on: it now handles arrivals and departures. Send a command to an aircraft to take it over; "AUTO <callsign>" hands it back.', 'ok');
+  } else {
+    autoCtl = null;
+    sim.command(AutonomousController.release().command);
+    log('Autonomous controller off: you have control.', 'ok');
+  }
+}
+autoBtn.addEventListener('click', () => setAuto(autoCtl === null));
+function runAuto(): void {
+  if (!autoCtl || sim.tick % AUTO_EVERY_TICKS !== 0) return;
+  for (const p of autoCtl.update(sim.getState(), sim.scenario.airport)) {
+    sim.command(p.command);
+    if (p.command.type !== 'devTune') log(`AUTO ${p.reason}`);
+  }
+}
 const strips = new Strips($('arrivals'), $('departures'), $('arr-count'), $('dep-count'), (id) => select(id));
 
 let selectedId: number | null = null;
@@ -149,6 +175,7 @@ function stepOnce(snapshot: boolean): void {
   if (snapshot) {
     prev = new Map(sim.getState().aircraft.map((a) => [a.id, { x: a.x, y: a.y }]));
   }
+  runAuto();
   sim.step();
   rateSimSeconds += DT;
   if (sim.tick % TRAIL_EVERY_TICKS === 0) recordTrails();
@@ -584,12 +611,27 @@ canvas.addEventListener('dblclick', (ev) => {
 });
 
 function issue(text: string): void {
+  // "AUTO CALLSIGN" hands one aircraft back to the autonomous controller.
+  const back = /^auto\s+(\S+)$/i.exec(text.trim());
+  if (back && autoCtl) {
+    const ac = sim.getState().aircraft.find((a) => a.callsign === back[1].toUpperCase());
+    if (ac) {
+      autoCtl.giveBack(ac.id);
+      log(`${ac.callsign} handed back to the autonomous controller.`, 'ok');
+    } else log(`No aircraft ${back[1].toUpperCase()}.`, 'bad');
+    return;
+  }
   const parsed = parseCommand(text);
   if (!parsed.ok) {
     log(parsed.error, 'bad');
     return;
   }
   const cmds: Command[] = parsed.commands;
+  const target = autoCtl ? sim.getState().aircraft.find((a) => a.callsign === parsed.callsign) : undefined;
+  if (autoCtl && target && !autoCtl.manual.has(target.id)) {
+    autoCtl.take(target.id);
+    log(`You took over ${target.callsign}; the autonomous controller keeps clear of it.`, 'warn');
+  }
   for (const cmd of cmds) sim.command(cmd);
   handleEvents(sim.drainEvents());
   lastPanelUpdate = 0;
@@ -935,6 +977,10 @@ function saveSession(): void {
 }
 
 function startGame(file?: SessionFile): void {
+  // A new session always starts with the player in control.
+  autoCtl = null;
+  autoBtn.setAttribute('aria-pressed', 'false');
+  $('score-box').title = '';
   if (file) {
     map = findMap(file.map);
     seed = file.seed;
