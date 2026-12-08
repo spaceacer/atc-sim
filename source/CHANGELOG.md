@@ -9,6 +9,22 @@ While the major version is 0, a minor release may also change behaviour that
 saved sessions or trained agents rely on; such changes are listed under
 **Changed**.
 
+## 0.21.1 - 2026-12-08
+
+### Fixed
+- **Touchdown in the touchdown zone, not on the threshold.** The glidepath now
+  aims at the aiming point 300 m past the threshold, as an ILS does, so arrivals
+  cross the threshold at about 50 ft and reach 0 ft AGL 300 m down the runway,
+  where they touch down. The too-high check still applies at the threshold
+  (200 ft), tightening to 100 ft by the aiming point. The runway-occupied check
+  (go-around) is made at touchdown. Tunable in developer mode (Runways >
+  Touchdown point past the threshold; 0 gives the old behaviour).
+
+### Changed
+- With 300 m less runway ahead at touchdown, some types now take a later exit
+  (for example an ATR 72 on Mumbai 32 takes E5 instead of the rapid exit F), so
+  runway occupancy after landing is a few seconds longer.
+
 ## 0.21.0 - 2026-12-08
 
 ### Added

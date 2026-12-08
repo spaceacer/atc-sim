@@ -3,7 +3,7 @@
 // Also traffic information in clearances, and runway exits.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Simulation, findRunway, type Aircraft, type Scenario, type SimEvent } from '../src/engine/index.js';
+import { Simulation, findRunway, alongRunwayNm, type Aircraft, type Scenario, type SimEvent } from '../src/engine/index.js';
 import { VABB } from '../src/data/airports/vabb.js';
 import { ticks } from './helpers.js';
 
@@ -167,14 +167,30 @@ test('landing aircraft leave at an exit, at its turn-off speed, and score there'
 });
 
 test('a rapid exit is taken at rapid-exit speed when it is the first one the aircraft can make', () => {
-  // Runway 32: right-angle E4 at 682 m, then rapid exit F at 1,004 m. An ATR 72 cannot slow to
-  // 15 kt by E4, but can make F at 40 kt.
+  // Runway 09: right-angle Q at 1,870 m, then rapid exit E1 at 2,347 m. An A320 touching down
+  // 300 m past the threshold cannot slow to 15 kt by Q, but can make E1 at 40 kt.
   const sim = mumbai();
-  const arr = arrival(sim, '32', 5, 'ARR1', 'AT76');
+  const arr = arrival(sim, '09', 5, 'ARR1', 'A320');
   runUntil(sim, 5 * 60, (e) => e.type === 'touchdown');
-  assert.deepEqual(arr.exit && { name: arr.exit.name, rapid: arr.exit.rapid }, { name: 'F', rapid: true });
+  assert.deepEqual(arr.exit && { name: arr.exit.name, rapid: arr.exit.rapid }, { name: 'E1', rapid: true });
   const seen = runUntil(sim, 180, (e) => e.type === 'landed');
   const landed = seen.find((e) => e.type === 'landed');
   assert.ok(landed && landed.type === 'landed');
   assert.ok(Math.abs(landed.speedKt! - 40) <= 2, `left at ${landed.speedKt} kt`);
+});
+
+test('the glidepath aims at the touchdown zone: about 50 ft over the threshold, touchdown 300 m beyond it', () => {
+  const sim = mumbai();
+  const arr = arrival(sim, '27', 5, 'ARR1', 'A320');
+  const r = findRunway(VABB, '27')!;
+  const along = () => alongRunwayNm(r, arr.x, arr.y) * 1852;
+  let atThreshold: number | null = null;
+  let touchdownAt: number | null = null;
+  for (let i = 0; i < ticks(5 * 60, sim) && touchdownAt === null; i++) {
+    sim.step();
+    if (atThreshold === null && along() >= 0) atThreshold = arr.altitude - VABB.elevation;
+    if (sim.drainEvents().some((e) => e.type === 'touchdown')) touchdownAt = along();
+  }
+  assert.ok(atThreshold !== null && atThreshold > 30 && atThreshold < 80, `over the threshold at ${atThreshold} ft AGL`);
+  assert.ok(touchdownAt !== null && touchdownAt >= 290 && touchdownAt < 360, `touched down ${touchdownAt} m past the threshold`);
 });

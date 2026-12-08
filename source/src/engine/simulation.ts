@@ -212,7 +212,7 @@ export class Simulation {
         continue;
       }
       if (ac.status !== 'airborne') continue;
-      const outcome = updateApproachGuidance(ac, airport, perf);
+      const outcome = updateApproachGuidance(ac, airport, perf, this.tune.touchdownZoneM);
       if (outcome.kind === 'captured') {
         this.events.push({ type: 'localizerCaptured', tick, callsign: ac.callsign, runway: outcome.runway });
       }
@@ -224,7 +224,7 @@ export class Simulation {
     // 2. Landing, missed approach, leaving the airspace.
     for (const ac of s.aircraft) {
       if (ac.status !== 'airborne') continue;
-      const outcome = checkThreshold(ac, airport, this.landingClearanceNm());
+      const outcome = checkThreshold(ac, airport, this.landingClearanceNm(), this.tune.touchdownZoneM);
       if (outcome.kind === 'landed') {
         const runway = findRunway(airport, outcome.runway);
         const blocker = runway ? this.runwayBlocker(runway, ac) : null;
