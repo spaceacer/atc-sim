@@ -42,9 +42,11 @@ export interface AutoStatus {
 /** Seconds between controller runs (the runners call it this often). */
 export const CONTROL_SEC = 5;
 
-export const GATE_NM = 19;
-const HOLD_CROSS_NM = 5;
+export const GATE_NM = 20;
+const HOLD_CROSS_NM = 3.5;
 const INTERCEPT_NM = 10;
+/** The join must meet the centreline at least this far out, nm. */
+const INTERCEPT_MIN_NM = 8;
 /** Most arrivals the airspace holds at once; more wait outside (flow control). */
 export const ARRIVAL_CAP = 3;
 const STACK_STEP_FT = 1000;
@@ -74,10 +76,15 @@ const SAFETY_NM = 3.4;
 const SAFETY_VERTICAL_FT = 960;
 
 interface Mem {
+  /** How many times a later arrival took a lower level than this aircraft, to avoid being climbed. */
+  shifted?: number;
   /** Was on final at some point (so leaving it again means a go-around). */
   wasFinal?: boolean;
   /** Went around: goes back in the stack ahead of everyone who is still waiting. */
   priority?: boolean;
+  /** Points to fly around the airfield on the way to the hold (so it never crosses the field), and the runway they were made for. */
+  path?: { x: number; y: number }[];
+  pathRwy?: string;
   /** The published waypoint this arrival is routed through on the way to the gate (chosen once). */
   via?: string | null;
   /** The stack level this arrival is held to (ft), once it has one. */
@@ -130,6 +137,8 @@ export interface AutoParams {
   levelClearNm: number;
   gateSpeed: number;
   releaseSpeed: number;
+  /** Most times one aircraft may be overtaken so that a later one avoids a climb (0 = never). */
+  maxShifts: number;
 }
 
 /** How each setting is shown (developer panel) and how far the tuner may move it. */
@@ -145,7 +154,7 @@ export interface AutoField {
 export const AUTO_FIELDS: AutoField[] = [
   { key: 'arrivalCap', label: 'Most arrivals in the airspace (flow control)', min: 2, max: 6, step: 1 },
   { key: 'gateNm', label: 'Holding point: distance out along the approach', min: 16, max: 26, step: 1, unit: 'nm' },
-  { key: 'holdCrossNm', label: 'Holding point: distance to the side of final', min: 4, max: 10, step: 0.5, unit: 'nm' },
+  { key: 'holdCrossNm', label: 'Holding point: distance to the side of final', min: 2, max: 8, step: 0.5, unit: 'nm' },
   { key: 'interceptNm', label: 'Join the centreline this far out', min: 8, max: 13, step: 1, unit: 'nm' },
   { key: 'spacingNm', label: 'Gap behind the aircraft ahead before release', min: 5, max: 9, step: 0.5, unit: 'nm' },
   { key: 'spacingDepartureNm', label: 'Same, when a departure is waiting', min: 7, max: 14, step: 0.5, unit: 'nm' },
@@ -158,6 +167,7 @@ export const AUTO_FIELDS: AutoField[] = [
   { key: 'resumeNm', label: 'Held-back departure resumes when clear by', min: 4, max: 8, step: 0.5, unit: 'nm' },
   { key: 'levelClearNm', label: 'Keep clear of others when changing level', min: 4, max: 9, step: 1, unit: 'nm' },
   { key: 'gateSpeed', label: 'Speed while holding and approaching the hold', min: 190, max: 240, step: 10, unit: 'kt' },
+  { key: 'maxShifts', label: 'Times one aircraft may be overtaken so that a later one avoids a climb (0 = never)', min: 0, max: 3, step: 1 },
   { key: 'releaseSpeed', label: 'Speed after release', min: 170, max: 210, step: 10, unit: 'kt' },
 ];
 
@@ -178,6 +188,7 @@ export const DEFAULT_PARAMS: AutoParams = {
   levelClearNm: LEVEL_CLEAR_NM,
   gateSpeed: GATE_SPEED,
   releaseSpeed: RELEASE_SPEED,
+  maxShifts: 1,
 };
 
 export class AutonomousController {
@@ -186,6 +197,8 @@ export class AutonomousController {
   private mem = new Map<number, Mem>();
   private runwayId: string | null = null;
   private capSent = false;
+  /** False until the first step: aircraft already in the air then keep roughly the altitude they have. */
+  private adopted = false;
   /** Which side of the approach the stack is on (+1 right, -1 left), chosen by the first arrival after the stack empties. */
   private holdSide: 1 | -1 = 1;
   private holdRunway: string | null = null;
@@ -278,6 +291,11 @@ export class AutonomousController {
     return best;
   }
 
+  /** Arrivals still landing on a runway other than the one now in use (the runway changed under them). */
+  private landingOnOther(state: SimState, rwy: RunwayEnd): boolean {
+    return state.aircraft.some((a) => a.isArrival && a.status === 'airborne' && this.onFinal(a) && a.runway !== null && a.runway !== rwy.id);
+  }
+
   private onFinal(a: Aircraft): boolean {
     return a.lateralMode === 'approach' || a.lateralMode === 'localizer';
   }
@@ -306,6 +324,11 @@ export class AutonomousController {
       if (o === ac || o.status !== 'airborne') continue;
       if (distance(o.x, o.y, ac.x, ac.y) >= this.p.levelClearNm) continue;
       if (o.altitude <= lo - STACK_STEP_FT + 5 || o.altitude >= hi + STACK_STEP_FT - 5) continue;
+      // Two arrivals at about the same altitude, each waiting for the other: the one going to the higher level climbs
+      // first (the lower one waits), and the one going to the lower level descends first.
+      const ol = o.isArrival && !this.manual.has(o.id) ? this.mem.get(o.id)?.level : undefined;
+      if (ol !== undefined && to > from && ol < to && o.altitude <= ac.altitude + 50) continue;
+      if (ol !== undefined && to < from && ol > to && o.altitude >= ac.altitude - 50) continue;
       return false;
     }
     return true;
@@ -360,16 +383,39 @@ export class AutonomousController {
     }
     const g = this.gate(rwy);
     const used = new Set(queue.map((o) => this.m(o).level).filter((l): l is number => l !== undefined));
-    // First come, first served: a new arrival joins at the top of the stack, whatever its own altitude,
-    // so nobody is overtaken by an aircraft that arrived later. (The stack closes up from the bottom.)
+    // Switched on with arrivals already in the air: each keeps the level nearest its own altitude, lowest first.
+    if (!this.adopted) {
+      this.adopted = true;
+      let prevLevel = base + STACK_BASE_FT - STACK_STEP_FT;
+      for (const a of [...queue].filter((q) => this.m(q).level === undefined).sort((x, y) => x.altitude - y.altitude)) {
+        const level = Math.max(prevLevel + STACK_STEP_FT, base + STACK_BASE_FT, Math.round((a.altitude - base) / STACK_STEP_FT) * STACK_STEP_FT + base);
+        this.m(a).level = level;
+        used.add(level);
+        prevLevel = level;
+      }
+    }
+    // A new arrival joins at the top of the stack (first come, first served). Arrivals are never climbed if it can
+    // be avoided: when the top is above the aircraft, it takes the highest free level at or below its own altitude,
+    // overtaking the aircraft above it, but no aircraft is overtaken more than maxShifts times.
     for (const a of [...queue].sort((x, y) => x.id - y.id)) {
       const m = this.m(a);
-      if (m.level === undefined && !m.priority) {
-        let level = base + STACK_BASE_FT;
-        for (const l of used) level = Math.max(level, l + STACK_STEP_FT);
-        m.level = level;
-        used.add(level);
+      if (m.level !== undefined || m.priority) continue;
+      let top = base + STACK_BASE_FT;
+      for (const l of used) top = Math.max(top, l + STACK_STEP_FT);
+      let level = top;
+      if (top > a.altitude) {
+        for (let l = Math.floor((a.altitude - base) / STACK_STEP_FT) * STACK_STEP_FT + base; l >= base + STACK_BASE_FT; l -= STACK_STEP_FT) {
+          if (used.has(l)) continue;
+          const passed = queue.filter((o) => o !== a && this.m(o).level !== undefined && this.m(o).level! > l && o.id < a.id);
+          if (passed.every((o) => (this.m(o).shifted ?? 0) < this.p.maxShifts && !this.m(o).priority)) {
+            for (const o of passed) this.m(o).shifted = (this.m(o).shifted ?? 0) + 1;
+            level = l;
+          }
+          break;
+        }
       }
+      m.level = level;
+      used.add(level);
     }
     // An aircraft that went around takes the bottom level; the others move up one level each.
     for (const a of queue.filter((q) => this.m(q).priority && this.m(q).level === undefined)) {
@@ -412,7 +458,11 @@ export class AutonomousController {
       }
 
       // The bottom aircraft goes when it is near the gate, settled at the bottom level, and the spacing is right.
-      if (i === 0 && a.lateralMode === 'hold' && toGate <= 4 && Math.abs(a.altitude - (base + STACK_BASE_FT)) < 1) {
+      // Released only when a 28 degree join will meet the centreline at least INTERCEPT_MIN_NM out (inside the "cone"),
+      // so the aircraft never has to cut across the airfield to line up.
+      const relHere = runwayRel(a, rwy);
+      const meetsAt = relHere.along - Math.abs(relHere.cross) / Math.tan((28 * Math.PI) / 180);
+      if (i === 0 && !this.landingOnOther(state, rwy) && a.lateralMode === 'hold' && toGate <= 8 && meetsAt >= INTERCEPT_MIN_NM && Math.abs(a.altitude - (base + STACK_BASE_FT)) < 1) {
         const need = this.departureWaiting(state) ? this.p.spacingDepartureNm : this.p.spacingNm;
         const behind = this.along(a, rwy) - trailing;
         if (trailing === -Infinity || behind >= need) {
@@ -424,8 +474,26 @@ export class AutonomousController {
         }
       }
 
+      // An aircraft that would cross the airfield or the final on its way to the hold goes around it instead.
+      if (a.lateralMode !== 'hold' || toGate > 8) {
+        if (m.path === undefined || m.pathRwy !== rwy.id) {
+          m.path = this.detour(a, rwy);
+          m.pathRwy = rwy.id;
+        }
+        while (m.path.length > 0 && distance(a.x, a.y, m.path[0].x, m.path[0].y) < 3) m.path.shift();
+        if (m.path.length > 0) {
+          const t = m.path[0];
+          const hdgP = Math.round(normHeading(bearing(a.x, a.y, t.x, t.y))) || 360;
+          if (Math.abs(headingDiff(a.targetHeading, hdgP)) >= 3 || a.lateralMode !== 'heading') {
+            out.push({ command: { type: 'heading', callsign: a.callsign, heading: hdgP }, reason: `${a.callsign} heading ${String(hdgP).padStart(3, '0')}: around the airfield to the hold for runway ${rwy.id}` });
+          }
+          return;
+        }
+      }
+
       // Otherwise fly to the gate (through a published waypoint on the way, if one lies conveniently) and hold there.
-      if (a.lateralMode === 'hold') return;
+      // Holding somewhere else (the runway changed since): leave the hold and fly to the new one.
+      if (a.lateralMode === 'hold' && toGate <= 8) return;
       if (m.via === undefined) m.via = this.pickVia(airport, a, g);
       const via = m.via ? airport.fixes.find((f) => f.name === m.via) : undefined;
       if (via && distance(a.x, a.y, via.x, via.y) < VIA_REACHED_NM) m.via = null;
@@ -447,6 +515,20 @@ export class AutonomousController {
                 out.push({ command: { type: 'hold', callsign: a.callsign, turn }, reason: `${a.callsign} hold at the gate (${turn === 'R' ? 'right' : 'left'} turns, away from final): ${i === 0 ? 'next in line' : `position ${i + 1}`}` });
       }
     });
+  }
+
+  /** Points that take an aircraft around the airfield to the hold, if the straight way would cross the field or the final close in. */
+  private detour(a: Aircraft, rwy: RunwayEnd): { x: number; y: number }[] {
+    const rel = runwayRel(a, rwy);
+    const mine: 1 | -1 = Math.abs(rel.cross) < 4 ? this.holdSide : rel.cross >= 0 ? 1 : -1;
+    const pts: { x: number; y: number }[] = [];
+    // Behind or abeam the field: pass it 12 nm to the side, on the aircraft's own side.
+    if (rel.along < 8) {
+      pts.push(this.point(rwy, 3, mine * 12));
+      // On the other side from the hold: cross the extended centreline beyond the hold, well clear of final traffic.
+      if (mine !== this.holdSide) pts.push(this.point(rwy, this.p.gateNm + 1, mine * 7));
+    }
+    return pts;
   }
 
   /** A published waypoint that sits on the way from the aircraft to the gate (a small detour at most), or null. */
@@ -526,6 +608,8 @@ export class AutonomousController {
     }
 
     // Takeoff clearance: one at a time, and the next one lines up while the runway is still in use.
+    // After a runway change, nothing goes until the arrivals still landing on the old runway are down.
+    if (this.landingOnOther(state, rwy)) return;
     const onRunway = (a: Aircraft): boolean => a.runway === rwy.id || a.runway === rwy.oppositeId;
     const busy = state.aircraft.some(
       (a) => onRunway(a) && (a.status === 'rolling' || a.status === 'rollout' || a.aborting || a.vacate !== undefined || (a.status === 'lineup' && a.takeoffCleared)),

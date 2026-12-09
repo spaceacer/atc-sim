@@ -157,3 +157,30 @@ test('fairness: arrivals land in the order they entered, except now and then aft
   assert.ok(landed >= 20, `landed ${landed}`);
   assert.ok(overtaken <= 3, `${overtaken} aircraft were overtaken by a later arrival`);
 });
+
+test('arrivals go around the airfield, never across it, and never join final close in', () => {
+  let over = 0;
+  let missed = 0;
+  for (const mapId of ['xdem', 'vabb', 'vobl']) {
+    for (const seed of [1, 2]) {
+      const map = findMap(mapId);
+      const sim = new Simulation(makeScenario(seed, mapId, findTraffic('normal').profile));
+      const ctl = new AutonomousController();
+      const crossed = new Set<string>();
+      for (let t = 0; t < Math.round(3600 / DT); t++) {
+        if (t % EVERY === 0) {
+          for (const p of ctl.update(sim.getState(), map.airport)) sim.command(p.command);
+          for (const a of sim.getState().aircraft) {
+            if (a.isArrival && a.status === 'airborne' && a.lateralMode !== 'localizer' && a.lateralMode !== 'approach' && Math.hypot(a.x, a.y) < 5) crossed.add(a.callsign);
+          }
+        }
+        sim.step();
+        sim.drainEvents();
+      }
+      over += crossed.size;
+      missed += sim.getState().stats.missedApproaches;
+    }
+  }
+  assert.equal(over, 0, `${over} arrivals passed over the field off the final`);
+  assert.ok(missed <= 2, `${missed} go-arounds`);
+});

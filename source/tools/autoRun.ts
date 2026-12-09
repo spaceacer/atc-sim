@@ -23,7 +23,7 @@ const traffic = findTraffic(arg('traffic', 'normal'));
 const verbose = process.argv.includes('--verbose');
 const every = Math.round(CONTROL_SEC / DT);
 
-const tot = { landed: 0, departed: 0, losses: 0, missed: 0, wrong: 0, left: 0, score: 0, rejected: 0, spawnedA: 0, spawnedD: 0, overtaken: 0, worstWait: 0, holdSec: 0, holdMax: 0, landedCount: 0, longHolds: 0 };
+const tot = { landed: 0, departed: 0, losses: 0, missed: 0, wrong: 0, left: 0, score: 0, rejected: 0, spawnedA: 0, spawnedD: 0, overtaken: 0, worstWait: 0, climbs: 0, climbFt: 0, climbSum: 0, holdSec: 0, holdMax: 0, landedCount: 0, longHolds: 0 };
 const rows: string[] = [];
 const list = only !== null ? [only] : Array.from({ length: seeds }, (_, i) => i + 1);
 const start = performance.now();
@@ -38,6 +38,10 @@ for (const seed of list) {
     if (t % every === 0) {
       for (const a of sim.getState().aircraft) if (a.isArrival && a.lateralMode === 'hold') held.set(a.callsign, (held.get(a.callsign) ?? 0) + CONTROL_SEC);
       for (const p of ctl.update(sim.getState(), map.airport)) {
+        if (p.command.type === 'altitude') {
+          const ac = sim.getState().aircraft.find((a) => a.callsign === p.command.callsign);
+          if (ac && ac.isArrival && ac.altitude >= 3500 && (p.command as { altitude: number }).altitude > ac.altitude + 50) { tot.climbs++; tot.climbFt = Math.max(tot.climbFt, (p.command as { altitude: number }).altitude - ac.altitude); tot.climbSum += (p.command as { altitude: number }).altitude - ac.altitude; }
+        }
         const r = sim.command(p.command);
         if (verbose) console.log(`${(sim.tick * DT).toFixed(0).padStart(5)} s  ${r.ok ? ' ok ' : 'FAIL'}  ${p.reason}${r.ok ? '' : `   -> ${r.message}`}`);
         if (!r.ok) rejected++;
@@ -75,6 +79,7 @@ if (only !== null || list.length <= 20) console.log(rows.join('\n'));
 const n = list.length;
 console.log(`\n${map.label}, ${traffic.label} traffic, ${n} run(s) x ${minutes} min, autonomous controller`);
 console.log(`Per hour: landed ${(tot.landed * 60 / (n * minutes)).toFixed(1)}  departed ${(tot.departed * 60 / (n * minutes)).toFixed(1)}  separation losses ${(tot.losses * 60 / (n * minutes)).toFixed(2)}  go-arounds ${(tot.missed * 60 / (n * minutes)).toFixed(2)}  bad exits ${(tot.wrong * 60 / (n * minutes)).toFixed(2)}  left airspace ${(tot.left * 60 / (n * minutes)).toFixed(2)}`);
+console.log(`Arrivals told to climb: ${(tot.climbs * 60 / (n * minutes)).toFixed(2)} per hour, average ${Math.round(tot.climbSum / Math.max(1, tot.climbs))} ft, most ${Math.round(tot.climbFt)} ft`);
 console.log(`Holding: average ${(tot.holdSec / Math.max(1, tot.landedCount)).toFixed(0)} s per landed arrival, longest ${tot.holdMax} s, ${tot.longHolds} of ${tot.landedCount} held more than 5 minutes`);
 console.log(`Fairness: aircraft overtaken by a later arrival ${(tot.overtaken * 60 / (n * minutes)).toFixed(2)} per hour; longest time from entering the airspace to landing ${Math.round(tot.worstWait)} s`);
 console.log(`Mean score ${(tot.score / n).toFixed(1)}  rejected commands per run ${(tot.rejected / n).toFixed(1)}  (${((performance.now() - start) / 1000).toFixed(1)} s)`);

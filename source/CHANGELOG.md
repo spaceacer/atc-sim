@@ -9,6 +9,41 @@ While the major version is 0, a minor release may also change behaviour that
 saved sessions or trained agents rely on; such changes are listed under
 **Changed**.
 
+## 0.26.0 - 2026-12-09
+
+### Fixed
+- **Auto no longer sends arrivals across the airfield.** An arrival that came in on the far
+  side of the field from the hold used to fly straight over the field and the departure
+  paths to reach it. It now passes the field 12 nm to the side, and crosses the extended
+  centreline beyond the hold. In test runs (3 airports x 6 seeds) arrivals passing within
+  5 nm of the field off the final went from 26 of 186 to 0 of 185.
+- **Auto no longer joins final close to the runway.** The hold pattern could swing far to
+  the side, and the release heading (at most 30 degrees to the runway) then met the
+  centreline almost at the threshold, so the aircraft cut across the field and often went
+  around. An aircraft is now released only when its join will meet the centreline at least
+  8 nm out. The hold is now 20 nm out and 3.5 nm to the side. Go-arounds fell to about 0 to
+  0.1 an hour (they were 0.4 to 1.0).
+- **Fewer and smaller climbs for arrivals.** A new arrival below the top of the stack now
+  takes the highest free level at or below its own altitude when that only overtakes
+  aircraft that have not already been overtaken once (setting "Times one aircraft may be
+  overtaken"). Otherwise it still climbs to the top, now at most about 2,000 ft. The old
+  climbs to 8,000 ft and more no longer happen.
+- **Runway changes:** after the runway in use changes, Auto releases no arrival and clears
+  no departure until the aircraft still landing on the old runway are down (these made
+  head-on conflicts), and holders at the old hold fly to the new one. Separation losses in
+  the wind-shift test fell from 2.9 to 0.1 an hour.
+- **Switching Auto on with traffic already airborne:** each arrival keeps the level nearest
+  its own altitude, and two arrivals at the same altitude no longer wait on each other
+  forever (the one going higher climbs first).
+
+### Added
+- **`npm run edge`** runs Auto through edge cases on all three airports: switched off and
+  on again, a wind shift that changes the runway, the player taking aircraft, busy traffic.
+  `npm run auto` also prints climbs given to arrivals, holding times and fairness.
+
+Benchmark (normal traffic, 10 one-hour runs per airport): about 7 to 7.6 landings and 17 to
+18.5 departures an hour, separation losses 0 to 0.1 an hour (were 0.2 to 0.6).
+
 ## 0.25.1 - 2026-12-09
 
 ### Fixed
