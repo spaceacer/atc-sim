@@ -129,3 +129,31 @@ test('settings: defaults sit inside the allowed ranges, and a new flow-control l
   for (const p of ctl.update(sim.getState(), map.airport)) sim.command(p.command);
   assert.equal(sim.getTuning().arrivalCap, 5);
 });
+
+test('fairness: arrivals land in the order they entered, except now and then after a go-around', () => {
+  let landed = 0;
+  let overtaken = 0;
+  for (const seed of [1, 2, 3, 4]) {
+    const map = findMap('xdem');
+    const sim = new Simulation(makeScenario(seed, 'xdem', findTraffic('normal').profile));
+    const ctl = new AutonomousController();
+    const entered = new Map<string, number>();
+    for (let t = 0; t < Math.round(3600 / DT); t++) {
+      if (t % EVERY === 0) for (const p of ctl.update(sim.getState(), map.airport)) sim.command(p.command);
+      sim.step();
+      for (const e of sim.drainEvents()) {
+        if (e.type === 'spawned' && e.isArrival) entered.set(e.callsign, e.tick);
+        if (e.type === 'landed') {
+          const at = entered.get(e.callsign);
+          if (at === undefined) continue;
+          landed++;
+          for (const [cs, t0] of entered) if (cs !== e.callsign && t0 < at) overtaken++;
+          entered.delete(e.callsign);
+        }
+        if (e.type === 'leftAirspace') entered.delete(e.callsign);
+      }
+    }
+  }
+  assert.ok(landed >= 20, `landed ${landed}`);
+  assert.ok(overtaken <= 3, `${overtaken} aircraft were overtaken by a later arrival`);
+});

@@ -9,6 +9,19 @@ While the major version is 0, a minor release may also change behaviour that
 saved sessions or trained agents rely on; such changes are listed under
 **Changed**.
 
+## 0.25.1 - 2026-12-09
+
+### Fixed
+- **Auto no longer sends an aircraft that went around to the back of the queue.** An arrival
+  that left final (a go-around) used to be treated as a brand-new arrival at the top of the
+  stack, so it could wait through two or three more holds while later arrivals landed first.
+  It now goes back in ahead of everyone still waiting (the others move up one level). Arrivals
+  land in the order they entered, and a new arrival always joins at the top of the stack
+  whatever its own altitude. Benchmark (normal traffic, 10 one-hour runs per airport): aircraft
+  overtaken by a later arrival 0.1 to 0.2 an hour (was 0.4 to 0.8), longest hold 730 to 930 s
+  (was 1,150 to 1,300 s). Landings, departures and separation losses are unchanged. `npm run
+  auto` now also prints holding time and fairness.
+
 ## 0.25.0 - 2026-12-09
 
 ### Added

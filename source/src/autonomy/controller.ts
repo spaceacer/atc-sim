@@ -74,6 +74,10 @@ const SAFETY_NM = 3.4;
 const SAFETY_VERTICAL_FT = 960;
 
 interface Mem {
+  /** Was on final at some point (so leaving it again means a go-around). */
+  wasFinal?: boolean;
+  /** Went around: goes back in the stack ahead of everyone who is still waiting. */
+  priority?: boolean;
   /** The published waypoint this arrival is routed through on the way to the gate (chosen once). */
   via?: string | null;
   /** The stack level this arrival is held to (ft), once it has one. */
@@ -316,7 +320,10 @@ export class AutonomousController {
 
     // On final: farthest-first for the spacing rule.
     const onFinal = all.filter((a) => this.onFinal(a) && a.runway === rwy.id);
-    for (const a of onFinal) this.m(a).released = true;
+    for (const a of onFinal) {
+      this.m(a).released = true;
+      this.m(a).wasFinal = true;
+    }
     this.status.final = onFinal
       .map((a) => ({ callsign: a.callsign, distNm: this.along(a, rwy) }))
       .filter((f) => f.distNm > 0)
@@ -328,6 +335,14 @@ export class AutonomousController {
     for (const a of all) {
       const m = this.m(a);
       if (!m.released || this.onFinal(a)) continue;
+      if (m.wasFinal) {
+        // It left the final (a go-around): back to the front of the queue, not the back.
+        m.released = false;
+        m.wasFinal = false;
+        m.priority = true;
+        delete m.level;
+        continue;
+      }
       if (state.tick - (m.releasedTick ?? state.tick) > 300 * 2) {
         m.released = false; // never made it onto final: back into the queue
         delete m.level;
@@ -345,20 +360,24 @@ export class AutonomousController {
     }
     const g = this.gate(rwy);
     const used = new Set(queue.map((o) => this.m(o).level).filter((l): l is number => l !== undefined));
-    for (const a of queue) {
+    // First come, first served: a new arrival joins at the top of the stack, whatever its own altitude,
+    // so nobody is overtaken by an aircraft that arrived later. (The stack closes up from the bottom.)
+    for (const a of [...queue].sort((x, y) => x.id - y.id)) {
       const m = this.m(a);
-      if (m.level === undefined) {
-        // The free level nearest to where the aircraft already is (so it hardly climbs or descends).
+      if (m.level === undefined && !m.priority) {
         let level = base + STACK_BASE_FT;
-        let best = Infinity;
-        for (let l = base + STACK_BASE_FT; l <= base + STACK_BASE_FT + 8 * STACK_STEP_FT; l += STACK_STEP_FT) {
-          if (used.has(l)) continue;
-          const d = Math.abs(l - a.altitude);
-          if (d < best) { best = d; level = l; }
-        }
+        for (const l of used) level = Math.max(level, l + STACK_STEP_FT);
         m.level = level;
         used.add(level);
       }
+    }
+    // An aircraft that went around takes the bottom level; the others move up one level each.
+    for (const a of queue.filter((q) => this.m(q).priority && this.m(q).level === undefined)) {
+      for (const o of queue) {
+        const lv = this.m(o).level;
+        if (o !== a && lv !== undefined) this.m(o).level = lv + STACK_STEP_FT;
+      }
+      this.m(a).level = base + STACK_BASE_FT;
     }
     queue.sort((a, b) => this.m(a).level! - this.m(b).level! || a.id - b.id);
 
@@ -398,6 +417,7 @@ export class AutonomousController {
         const behind = this.along(a, rwy) - trailing;
         if (trailing === -Infinity || behind >= need) {
           m.released = true;
+          m.priority = false;
           m.releasedTick = state.tick;
           this.stepOntoFinal(state, a, rwy, base, out, `released from the stack, ${trailing === -Infinity ? 'nobody ahead' : `${behind.toFixed(1)} nm behind the one ahead`}`);
           return;
