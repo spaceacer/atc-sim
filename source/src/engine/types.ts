@@ -101,6 +101,8 @@ export interface Aircraft {
 
   /** Published procedure being flown (AirportProcedure.id): STAR, SID or approach transition. */
   procedure?: string | null;
+  /** Airports with published procedures: the STAR or SID (by name) it expects, flown only once cleared for it. */
+  expectedProcedure?: string;
   /** Following the procedure's published altitude ("descend/climb via") and speed restrictions. */
   via?: { altitude: boolean; speed: boolean } | null;
   /** Heading to fly after the last fix of the route (a published heading leg), degrees true. */

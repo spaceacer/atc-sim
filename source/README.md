@@ -6,7 +6,7 @@ Two modes: **Approach radar** (vector, sequence and clear arrivals and
 departures) and **Ground** (push back, taxi and hold aircraft at Mumbai or on a practice
 airport while the tower and the airborne traffic run automatically).
 
-**Version 0.28.0.** The project follows Semantic Versioning (`MAJOR.MINOR.PATCH`);
+**Version 0.28.1.** The project follows Semantic Versioning (`MAJOR.MINOR.PATCH`);
 what changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 In the approach mode, arrivals enter from the edge of a rectangular airspace
@@ -31,7 +31,7 @@ data (see Navigation data).
 ## Play
 
 **No install:** play at <https://spaceacer.github.io/atc-sim/>, or double-click
-`ATC-Sim-0.28.0.html` (everything is inside that one file).
+`ATC-Sim-0.28.1.html` (everything is inside that one file).
 
 The game opens on the **main menu**: pick the airport, the position
 (**Approach radar** or **Ground**, where the airport offers it) and the
@@ -210,11 +210,11 @@ session. Messages list each command with the reason, prefixed `AUTO`.
 - **Taking over.** Send any command to an aircraft and it is yours; the controller
   keeps clear of it. `AUTO <callsign>` hands it back. Turning Auto off returns full
   control. The score box is labelled "autonomous play" while Auto is on.
-- **Limits (0.28.0).** Approach mode only; it does not yet reach zero separation
+- **Limits (0.28.1).** Approach mode only; it does not yet reach zero separation
   losses (0 to 0.1 an hour in testing, a little more after a runway change or when you take aircraft), and one runway at a time is used. Flow control
   and runway-mode behaviour per airport, optimised paths and a Learning mode are
   planned.
-- **Settings.** Developer mode has an "Autonomous controller (Auto)" section with every number above; "Reset to tuned defaults" restores them. `npm run tune` is an offline tuner that searches them on seeded hours (see CHANGELOG 0.28.0).
+- **Settings.** Developer mode has an "Autonomous controller (Auto)" section with every number above; "Reset to tuned defaults" restores them. `npm run tune` is an offline tuner that searches them on seeded hours (see CHANGELOG 0.28.1).
 - **Benchmark.** `npm run auto -- --map vabb --traffic normal --seeds 10`; `npm run edge` runs the edge cases (Auto off and on, runway change, take-over, busy traffic)
   (`--seed N --verbose` prints every command and loss).
 
@@ -271,9 +271,12 @@ cycle in the header) and turned into a map by `src/data/procedures/build.ts`:
   airspace (named after the real fix it continues to, or after the SID itself,
   such as GLDMN5, when it ends inside), and **STAR entry points**, where an
   arrival crosses the boundary (unnamed).
-- Arrivals appear on a STAR where it enters the airspace, already flying it;
-  departures get a SID for their runway and an exit gate on it, and the route
-  is preloaded (heading instructions still work as before).
+- Arrivals appear where a STAR enters the airspace, heading along it, and
+  departures get an exit gate at the end of a SID for their runway. Nothing is
+  flown without a clearance: arrivals keep their heading and departures fly
+  runway heading until you clear them (`C TOPGN2` for the expected STAR or SID,
+  shown as "exp TOPGN2" on the strip, or any heading or direct). With Auto on,
+  Auto clears them via the expected procedure.
 
 `npm run cifp -- --file FAACIFP18 --cycle-dates 2026-11-26,2026-12-24
 --retrieved 2026-12-17 KSFO` regenerates (or adds) an airport's data;
@@ -474,7 +477,7 @@ every command with its tick. **Load saved session or scenario** (main menu) repl
 to the saved moment (paused), reproducing the exact state. A scenario file is the same
 format with no commands; examples are in `scenarios/`. Files record the simulator version that saved them
 (`appVersion`). Saving does not work inside the hosted claude.ai
-page (downloads are blocked there); use `ATC-Sim-0.28.0.html` or `npm run dev`.
+page (downloads are blocked there); use `ATC-Sim-0.28.1.html` or `npm run dev`.
 
 ## Python and AI training
 

@@ -635,6 +635,8 @@ export class Radar {
     const title = `${this.airport.icao}  ${this.airport.city.toUpperCase()}`;
     ctx.font = `600 11px ${FONT}`;
     this.staticRects.push({ x: left + 10, y: top + 8, w: ctx.measureText(title).width + 4, h: 16 });
+    // The altitude colour legend under it (drawn on the moving layer when trails are coloured).
+    if (this.display.trailColours) this.staticRects.push({ x: left + 4, y: top + 22, w: 210, h: 26 });
 
     // Fixes. At airports with published procedures, the fixes of procedures not in use are drawn small and unnamed.
     const procs = this.airport.procedures ?? [];

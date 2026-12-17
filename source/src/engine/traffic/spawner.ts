@@ -151,7 +151,7 @@ export function trySpawnArrival(
 
 /**
  * An arrival on a published STAR: it appears where the STAR's path enters the
- * airspace, flying it (route loaded, lateral only), at the altitude published
+ * airspace, heading along it, at the altitude published
  * for its first fix inside the airspace. Each entry point is equally likely,
  * whatever the number of transitions through it.
  */
@@ -208,13 +208,12 @@ function spawnOnStar(
     targetHeading: heading,
     speed,
     targetSpeed: speed,
-    lateralMode: 'direct',
-    route: star.legs.map((l) => l.fix),
-    procedure: star.id,
-    routeEndHeading: star.endHeading ?? null,
+    expectedProcedure: star.name,
   } satisfies Partial<Aircraft>);
+  // It holds that heading until the controller says otherwise: nothing flies a route
+  // unless cleared for it (C <STAR>, C <fix>). The message names the STAR to expect.
   const from = compassName(star.entry!.x, star.entry!.y);
-  return { aircraft, where: `${from} on the ${star.name} arrival` };
+  return { aircraft, where: `${from}, expecting the ${star.name} arrival` };
 }
 
 /**
@@ -295,12 +294,9 @@ export function trySpawnDeparture(
     exitFix: exit.name,
     exitAltitude,
   } satisfies Partial<Aircraft>);
-  if (sid) {
-    // Cleared via the SID: flown after takeoff (runway heading until 500 ft, then fix to fix).
-    aircraft.procedure = sid.id;
-    aircraft.route = sid.legs.map((l) => l.fix);
-    if (aircraft.route.length > 0) aircraft.lateralMode = 'direct';
-  }
+  // No route is loaded: after takeoff it holds runway heading until the controller clears
+  // it onto its SID (C <SID>) or direct to a fix. The SID it expects is noted.
+  if (sid) aircraft.expectedProcedure = sid.name;
   return { aircraft, where: runway.id };
 }
 

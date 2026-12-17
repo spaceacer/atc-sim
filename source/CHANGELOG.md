@@ -9,6 +9,16 @@ While the major version is 0, a minor release may also change behaviour that
 saved sessions or trained agents rely on; such changes are listed under
 **Changed**.
 
+## 0.28.1 - 2026-12-17
+
+### Fixed
+- **Aircraft no longer fly routes nobody cleared.** At the US airports, arrivals came in
+  already flying their STAR and departures flew their SID after takeoff, even with Auto
+  off. Now an arrival keeps its entry heading (along the STAR) and a departure flies runway
+  heading until the controller clears it. The procedure each one expects is on its strip
+  ("exp TOPGN2") and in the arrival message ("expecting the TOPGN2 arrival"); `C TOPGN2`
+  clears it. With Auto on, Auto gives that clearance itself, so Auto plays as before.
+
 ## 0.28.0 - 2026-12-17
 
 ### Changed

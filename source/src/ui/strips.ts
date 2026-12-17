@@ -107,6 +107,7 @@ export class Strips {
     };
     if (!ac.isArrival) values.exit = `Exit ${ac.exitFix} at or above ${ac.exitAltitude.toLocaleString('en-US')} ft`;
     if (ac.procedure) values.exit = [values.exit, `${ac.isArrival ? 'Arrival' : 'Departure'} ${ac.procedure}${ac.via ? (ac.isArrival ? ', descending via' : ', climbing via') : ''}`].filter(Boolean).join(' · ');
+    else if (ac.expectedProcedure) values.exit = [values.exit, `Expects the ${ac.expectedProcedure} ${ac.isArrival ? 'arrival' : 'departure'}: C ${ac.expectedProcedure} to clear it`].filter(Boolean).join(' · ');
     // The full text in the tooltip, since the line can cut the state short.
     const title = [ac.callsign, ac.type, values.state, values.exit].filter(Boolean).join(' · ');
     if (item.li.title !== title) item.li.title = title;
@@ -165,9 +166,9 @@ function altText(ac: Aircraft): string {
   return `${cur}${ac.targetAltitude > ac.altitude ? '↑' : '↓'}${tgt}`;
 }
 
-/** "SERFR4 " for an aircraft on a published procedure ("SERFR4 DV " when descending via), else "". */
+/** "SERFR4 " for an aircraft on a published procedure ("SERFR4 DV " when descending via), "exp SERFR4 " when it expects one but is not cleared for it yet, else "". */
 function procName(ac: Aircraft): string {
-  if (!ac.procedure) return '';
+  if (!ac.procedure) return ac.expectedProcedure ? `exp ${ac.expectedProcedure} ` : '';
   return `${ac.procedure.split('.')[0]}${ac.via ? (ac.isArrival ? ' DV' : ' CV') : ''} `;
 }
 
@@ -175,7 +176,7 @@ function navText(ac: Aircraft): string {
   if (ac.lateralMode === 'direct' && ac.route.length > 0) return `${procName(ac)}→${ac.route.join(' ')}`;
   if (ac.lateralMode === 'hold' && ac.hold) return `Hold ${ac.hold.fix ?? 'here'}`;
   if (ac.lateralMode === 'approach' || ac.lateralMode === 'localizer') return `LOC ${ac.runway}`;
-  return `H${pad3(ac.targetHeading)}`;
+  return `${procName(ac)}H${pad3(ac.targetHeading)}`;
 }
 
 function pad3(n: number): string {
