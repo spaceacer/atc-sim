@@ -188,7 +188,7 @@ test('KSFO matches the published data: positions, runway geometry, SERFR4 and th
 // ---------------------------------------------------------------------------
 // The engine flying them
 
-test('arrivals enter on a STAR for a runway in use and fly it; departures get a SID for their runway', () => {
+test('arrivals enter where a STAR for a runway in use enters the airspace, heading along it, with no route until cleared; departures wait with no route either', () => {
   for (const m of PROC_MAPS) {
     const sim = new Simulation(makeScenario(3, m.id));
     const a = sim.scenario.airport;
@@ -199,29 +199,50 @@ test('arrivals enter on a STAR for a runway in use and fly it; departures get a 
       for (const e of sim.drainEvents()) {
         if (e.type !== 'spawned') continue;
         const ac = sim.getState().aircraft.find((x) => x.callsign === e.callsign)!;
-        const proc = a.procedures!.find((p) => p.id === ac.procedure);
+        // Nothing is flown without a clearance: no route, no procedure, heading mode.
+        assert.equal(ac.lateralMode, 'heading', `${m.id} ${e.callsign}`);
+        assert.deepEqual(ac.route, []);
+        assert.ok(!ac.procedure, `${m.id} ${e.callsign} procedure ${ac.procedure}`);
         if (e.isArrival) {
           arrivals++;
-          assert.equal(proc?.kind, 'STAR', `${m.id} ${e.callsign}`);
-          assert.ok(proc!.runways.some((r) => sim.getState().runwaysInUse.includes(r)), `${m.id} ${proc!.id}`);
-          assert.equal(ac.x, proc!.entry!.x);
-          assert.equal(ac.y, proc!.entry!.y);
-          assert.equal(ac.lateralMode, 'direct');
-          assert.deepEqual(ac.route, proc!.legs.map((l) => l.fix));
-          assert.match(e.where, new RegExp(`on the ${proc!.name} arrival`));
+          const name = /expecting the (\S+) arrival/.exec(e.where)?.[1];
+          const star = a.procedures!.find(
+            (p) => p.kind === 'STAR' && p.name === name && p.entry!.x === ac.x && p.entry!.y === ac.y && p.runways.some((r) => sim.getState().runwaysInUse.includes(r)),
+          );
+          assert.ok(star, `${m.id} ${e.callsign}: ${e.where}`);
+          assert.equal(ac.heading, Math.round(star!.entry!.heading) || 360);
         } else {
           departures++;
           const exit = findFix(a, ac.exitFix!);
           assert.equal(exit?.kind, 'exit', `${m.id} ${e.callsign} exit ${ac.exitFix}`);
-          if (proc) {
-            assert.equal(proc.kind, 'SID');
-            assert.ok(proc.runways.includes(ac.runway!), `${m.id} ${proc.id} from ${ac.runway}`);
-            if (proc.exitGate) assert.equal(ac.exitFix, proc.exitGate);
-          }
+          const sids = a.procedures!.filter((p) => p.kind === 'SID' && p.runways.includes(ac.runway!));
+          if (sids.length > 0) assert.ok(sids.some((p) => p.exitGate === ac.exitFix), `${m.id} ${e.callsign}: ${ac.exitFix} is a gate of a SID from ${ac.runway}`);
         }
       }
     }
     assert.ok(arrivals >= 3 && departures >= 3, `${m.id}: ${arrivals} arrivals, ${departures} departures`);
+  }
+});
+
+test('with no controller, nothing turns by itself: arrivals keep their heading, departures fly runway heading', () => {
+  for (const id of ['ksfo', 'katl', 'kege']) {
+    const sim = new Simulation(makeScenario(5, id));
+    const headings = new Map<string, number>();
+    let departed = 0;
+    for (let i = 0; i < ticks(30 * 60, sim); i++) {
+      sim.step();
+      for (const e of sim.drainEvents()) if (e.type === 'spawned' && !e.isArrival) sim.command({ type: 'takeoff', callsign: e.callsign });
+      for (const ac of sim.getState().aircraft) {
+        assert.ok(ac.lateralMode === 'heading', `${id} ${ac.callsign} ${ac.lateralMode}`);
+        assert.deepEqual(ac.route, []);
+        if (ac.status !== 'airborne') continue;
+        if (!ac.isArrival) departed++;
+        const h = headings.get(ac.callsign);
+        if (h === undefined) headings.set(ac.callsign, ac.targetHeading);
+        else assert.equal(ac.targetHeading, h, `${id} ${ac.callsign} turned by itself`);
+      }
+    }
+    assert.ok(departed > 0, `${id}: some departure got airborne`);
   }
 });
 

@@ -76,6 +76,8 @@ const SAFETY_NM = 3.4;
 const SAFETY_VERTICAL_FT = 960;
 
 interface Mem {
+  /** Cleared via its expected STAR (airports with published arrivals). */
+  starCleared?: number;
   /** How many times a later arrival took a lower level than this aircraft, to avoid being climbed. */
   shifted?: number;
   /** Was on final at some point (so leaving it again means a go-around). */
@@ -349,6 +351,14 @@ export class AutonomousController {
   private arrivals(state: SimState, airport: Airport, rwy: RunwayEnd, out: Planned[]): void {
     const base = stackBase(airport);
     const all = state.aircraft.filter((a) => a.isArrival && a.status === 'airborne' && !this.manual.has(a.id));
+    // At airports with STARs: a new arrival is cleared via the arrival it expects (once).
+    for (const a of all) {
+      const m = this.m(a);
+      if (a.expectedProcedure && !m.starCleared) {
+        m.starCleared = state.tick;
+        out.push({ command: { type: 'procedure', callsign: a.callsign, name: a.expectedProcedure }, reason: `${a.callsign} cleared via the ${a.expectedProcedure} arrival` });
+      }
+    }
 
     // On final: farthest-first for the spacing rule.
     const onFinal = all.filter((a) => this.onFinal(a) && a.runway === rwy.id);
@@ -507,7 +517,9 @@ export class AutonomousController {
       const via = m.via ? airport.fixes.find((f) => f.name === m.via) : undefined;
       if (via && distance(a.x, a.y, via.x, via.y) < VIA_REACHED_NM) m.via = null;
       if (via && m.via) {
-        if (a.lateralMode !== 'direct' || a.route[0] !== via.name) {
+        // In the update that cleared it onto its STAR, the state does not show that route yet: use the STAR's first fix.
+        const flying = m.starCleared === state.tick ? starFirstFix(airport, state, a) : a.lateralMode === 'direct' ? a.route[0] : undefined;
+        if (flying !== via.name) {
           out.push({ command: { type: 'direct', callsign: a.callsign, fixes: [via.name] }, reason: `${a.callsign} direct ${via.name}: routed via the waypoint towards the gate on runway ${rwy.id} final` });
         }
         return;
@@ -609,6 +621,8 @@ export class AutonomousController {
       if ((a.status === 'waiting' || a.status === 'lineup') && !m.setup) {
         m.setup = true;
         out.push({ command: { type: 'altitude', callsign: a.callsign, altitude: a.exitAltitude }, reason: `${a.callsign} after takeoff climb ${a.exitAltitude} ft` });
+        // At airports with published SIDs: cleared via the SID that ends at its exit gate.
+        if (a.expectedProcedure) out.push({ command: { type: 'procedure', callsign: a.callsign, name: a.expectedProcedure }, reason: `${a.callsign} cleared via the ${a.expectedProcedure} departure` });
       }
       if (a.status === 'airborne' && !m.routed && a.exitFix && a.turnAltitude === 0 && a.altitude >= airport.elevation + ROUTE_MIN_AGL_FT && distance(a.x, a.y, rwy.thresholdX, rwy.thresholdY) >= ROUTE_MIN_NM && this.routeOk(state, a, airport, rwy)) {
         m.routed = true;
@@ -778,3 +792,15 @@ export class AutonomousController {
 }
 
 export { findRunway };
+
+/** First fix of the STAR an arrival just cleared via its expected arrival will fly: the variant for a runway in use that enters nearest to it. */
+function starFirstFix(airport: Airport, state: SimState, a: Aircraft): string | undefined {
+  let best: { fix: string; d: number } | undefined;
+  for (const p of airport.procedures ?? []) {
+    if (p.kind !== 'STAR' || p.name !== a.expectedProcedure || !p.entry || p.legs.length === 0) continue;
+    if (!p.runways.some((r) => state.runwaysInUse.includes(r))) continue;
+    const d = distance(a.x, a.y, p.entry.x, p.entry.y);
+    if (!best || d < best.d) best = { fix: p.legs[0].fix, d };
+  }
+  return best?.fix;
+}
