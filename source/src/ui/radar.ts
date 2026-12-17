@@ -1,7 +1,7 @@
 // Canvas 2D radar scope. Reads engine state only; never mutates it.
 // The scope is the rectangular airspace boundary, fitted to the canvas.
 
-import type { Aircraft, Airport, Fix, SimState } from '../engine/index.js';
+import type { Aircraft, Airport, Fix, RunwayEnd, SimState } from '../engine/index.js';
 import type { GroundAirport } from '../engine/ground/types.js';
 import { HOLD_LEG_SEC, MIN_LATERAL_NM, describeAltitude, findFix, findRunway, headingVector, legFor } from '../engine/index.js';
 
@@ -48,6 +48,8 @@ export function setRadarPalette(p: Palette): void {
 const FONT = '"JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 const MARGIN_PX = 14;
 const CENTRELINE_NM = 15;
+/** Fix names: small, so more of them fit without touching. */
+const FIX_LABEL_PX = 9;
 
 /** Scope display options (Settings > Scope display and Assistance). */
 export interface RadarDisplay {
@@ -55,14 +57,12 @@ export interface RadarDisplay {
   leaderSec: number; // leader line length in seconds of flight; 0 = none
   rangeRings: boolean; // every 10 nm around the airport
   fixNames: boolean;
-  /** Published procedure tracks for the runways in use (airports that have them). */
-  procedures: boolean;
   conflictAlerts: boolean; // show predicted conflicts in orange
   trailColours: boolean; // trails coloured by altitude, with a legend
   trailsSelectedOnly: boolean; // draw the trail of the selected aircraft only
 }
 
-export const DEFAULT_DISPLAY: RadarDisplay = { labelPx: 11, leaderSec: 10, rangeRings: false, fixNames: true, procedures: true, conflictAlerts: true, trailColours: true, trailsSelectedOnly: false };
+export const DEFAULT_DISPLAY: RadarDisplay = { labelPx: 11, leaderSec: 10, rangeRings: false, fixNames: true, conflictAlerts: true, trailColours: true, trailsSelectedOnly: false };
 const BLIP_HIT_PX = 14;
 
 export interface Prev {
@@ -153,7 +153,6 @@ export class Radar {
   /** Static things labels should avoid: runway ends, fixes and their names (px). */
   private staticRects: Rect[] = [];
   private runwaySegments: Segment[] = [];
-  private collectingStatic = false;
   /** Data block position chosen last frame (index into the candidates), to avoid jitter. */
   private lastSlot = new Map<number, number>();
   /** Positions the controller dragged a data block to. */
@@ -523,6 +522,34 @@ export class Radar {
     ctx.fillRect(left, top, width, height);
     this.drawLand(ctx, left, top, width, height);
 
+    // Extended centrelines for runways in use, 1 nm ticks, longer every 5 nm: faint, and under everything else.
+    ctx.save();
+    ctx.globalAlpha = 0.45;
+    ctx.lineWidth = 1;
+    for (const rwy of this.airport.runways) {
+      if (!this.inUse.includes(rwy.id) || rwy.ils === false) continue; // no ILS: no centreline (visual approach)
+      const { dx, dy } = headingVector(rwy.heading);
+      const ax = -dx;
+      const ay = -dy;
+      ctx.strokeStyle = COLORS.centreline;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(this.sx(rwy.thresholdX), this.sy(rwy.thresholdY));
+      ctx.lineTo(this.sx(rwy.thresholdX + ax * CENTRELINE_NM), this.sy(rwy.thresholdY + ay * CENTRELINE_NM));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      for (let d = 1; d <= CENTRELINE_NM; d++) {
+        const px = rwy.thresholdX + ax * d;
+        const py = rwy.thresholdY + ay * d;
+        const len = d % 5 === 0 ? 0.6 : 0.25;
+        ctx.moveTo(this.sx(px - ay * len), this.sy(py + ax * len));
+        ctx.lineTo(this.sx(px + ay * len), this.sy(py - ax * len));
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+
     // 10 nm grid, faint.
     ctx.strokeStyle = COLORS.grid;
     ctx.lineWidth = 1;
@@ -555,41 +582,100 @@ export class Radar {
       ctx.restore();
     }
 
-    // Extended centrelines for runways in use, 1 nm ticks, longer every 5 nm.
-    for (const rwy of this.airport.runways) {
-      if (!this.inUse.includes(rwy.id) || rwy.ils === false) continue; // no ILS: no centreline (visual approach)
-      const { dx, dy } = headingVector(rwy.heading);
-      const ax = -dx;
-      const ay = -dy;
-      ctx.strokeStyle = COLORS.centreline;
-      ctx.setLineDash([6, 6]);
-      ctx.beginPath();
-      ctx.moveTo(this.sx(rwy.thresholdX), this.sy(rwy.thresholdY));
-      ctx.lineTo(this.sx(rwy.thresholdX + ax * CENTRELINE_NM), this.sy(rwy.thresholdY + ay * CENTRELINE_NM));
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.beginPath();
-      for (let d = 1; d <= CENTRELINE_NM; d++) {
-        const px = rwy.thresholdX + ax * d;
-        const py = rwy.thresholdY + ay * d;
-        const len = d % 5 === 0 ? 0.6 : 0.25;
-        ctx.moveTo(this.sx(px - ay * len), this.sy(py + ax * len));
-        ctx.lineTo(this.sx(px + ay * len), this.sy(py - ax * len));
-      }
-      ctx.stroke();
-    }
-
     this.drawGroundOverlay(ctx);
 
-    // Runways, drawn enlarged as in ATC-SIM, labelled at each end.
+    // Where the runways, their numbers, the scale bar and the airport name go: fix names keep clear of them.
     const drawn = new Set<string>();
     const half = this.airport.displayRunwayWidth / 2;
+    const strips: { a: RunwayEnd; b: RunwayEnd; active: boolean }[] = [];
     for (const a of this.airport.runways) {
       if (drawn.has(a.id)) continue;
       const b = findRunway(this.airport, a.oppositeId);
       if (!b) continue;
       drawn.add(a.id).add(b.id);
-      const active = this.inUse.includes(a.id) || this.inUse.includes(b.id);
+      strips.push({ a, b, active: this.inUse.includes(a.id) || this.inUse.includes(b.id) });
+      this.runwaySegments.push({ x1: this.sx(a.thresholdX), y1: this.sy(a.thresholdY), x2: this.sx(b.thresholdX), y2: this.sy(b.thresholdY) });
+    }
+    const runwayLabels: { id: string; x: number; y: number; active: boolean }[] = [];
+    ctx.font = `600 11px ${FONT}`;
+    // Runway numbers just beyond the threshold, on the approach side. Parallel runway ends share one
+    // column, in the same order as the runways and at least a line apart, so close parallels stay readable.
+    const groups: RunwayEnd[][] = [];
+    for (const rwy of this.airport.runways) {
+      const g = groups.find((x) => Math.abs(((x[0].heading - rwy.heading + 540) % 360) - 180) < 5);
+      if (g) g.push(rwy);
+      else groups.push([rwy]);
+    }
+    const LINE = 15;
+    for (const g of groups) {
+      const { dx, dy } = headingVector(g[0].heading);
+      // Screen axes: u along the approach (away from the runway), v across it.
+      const ux = -dx, uy = dy, vx = dy, vy = dx;
+      const pts = g.map((r) => ({ r, x: this.sx(r.thresholdX), y: this.sy(r.thresholdY) }));
+      const along = Math.max(...pts.map((q) => q.x * ux + q.y * uy)) + 16;
+      const across = pts.map((q) => ({ r: q.r, v: q.x * vx + q.y * vy })).sort((a, b) => a.v - b.v);
+      // How much room each number takes across the runways: its height when they run left-right, its width when they run up-down.
+      const ext = across.map((q) => Math.abs(vx) * (ctx.measureText(q.r.id).width + 6) + Math.abs(vy) * LINE);
+      const placed = across.map((q) => q.v);
+      for (let i = 1; i < placed.length; i++) placed[i] = Math.max(placed[i], placed[i - 1] + (ext[i] + ext[i - 1]) / 2 + 1);
+      const shift = (across.reduce((t, q) => t + q.v, 0) - placed.reduce((t, v) => t + v, 0)) / placed.length;
+      across.forEach((q, i) => {
+        const v = placed[i] + shift;
+        const x = along * ux + v * vx;
+        const y = along * uy + v * vy;
+        const w = ctx.measureText(q.r.id).width + 6;
+        runwayLabels.push({ id: q.r.id, x, y, active: this.inUse.includes(q.r.id) });
+        this.staticRects.push({ x: x - w / 2, y: y - 8, w, h: 16 });
+      });
+    }
+    const barNm = 5;
+    const bx = left + 12;
+    const by = top + height - 14;
+    this.staticRects.push({ x: bx - 2, y: by - 12, w: barNm * this.scale + 50, h: 16 });
+    const title = `${this.airport.icao}  ${this.airport.city.toUpperCase()}`;
+    ctx.font = `600 11px ${FONT}`;
+    this.staticRects.push({ x: left + 10, y: top + 8, w: ctx.measureText(title).width + 4, h: 16 });
+
+    // Fixes. At airports with published procedures, the fixes of procedures not in use are drawn small and unnamed.
+    const procs = this.airport.procedures ?? [];
+    const shownFixes = procs.length > 0 ? this.procedureFixesInUse() : null;
+    const named: { f: Fix; color: string }[] = [];
+    for (const f of this.airport.fixes) {
+      if (f.sameAs) continue; // drawn as the navaid it sits on
+      if (shownFixes && f.kind !== 'exit' && !shownFixes.has(f.name)) {
+        ctx.fillStyle = COLORS.fix;
+        ctx.globalAlpha = 0.45;
+        ctx.fillRect(this.sx(f.x) - 1, this.sy(f.y) - 1, 2, 2);
+        ctx.globalAlpha = 1;
+        continue;
+      }
+      const color = f.kind === 'exit' ? COLORS.exit : COLORS.fix;
+      this.drawFixSymbol(ctx, f, color);
+      this.staticRects.push({ x: this.sx(f.x) - 6, y: this.sy(f.y) - 6, w: 12, h: 12 });
+      named.push({ f, color });
+    }
+    // Names in order of importance (gates, approach and hold fixes, then the rest), each where it
+    // overlaps nothing already placed: no name, runway, runway number or other fix. A name with no
+    // free spot is left out (the fix still shows, and hovering the scope is not needed to use it).
+    ctx.font = `${FIX_LABEL_PX}px ${FONT}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const ownSymbol = (f: Fix): Rect => ({ x: this.sx(f.x) - 6, y: this.sy(f.y) - 6, w: 12, h: 12 });
+    for (const { f, color } of named) {
+      if (!this.display.fixNames && f.kind !== 'exit') continue;
+      const w = ctx.measureText(f.name).width;
+      const spot = this.freeLabelSpot(f, w, ownSymbol(f), { left, top, width, height });
+      if (!spot) continue;
+      ctx.fillStyle = color;
+      const faint = f.kind !== 'exit' && f.source !== 'real';
+      if (faint) ctx.globalAlpha = 0.65;
+      ctx.fillText(f.name, spot.x, spot.y + spot.h / 2);
+      if (faint) ctx.globalAlpha = 1;
+      this.staticRects.push(spot);
+    }
+
+    // Runways last, so nothing covers them or their numbers.
+    for (const { a, b, active } of strips) {
       const { dx, dy } = headingVector(a.heading);
       const nx = dy;
       const ny = -dx;
@@ -601,66 +687,22 @@ export class Radar {
       ctx.lineTo(this.sx(a.thresholdX - nx * half), this.sy(a.thresholdY - ny * half));
       ctx.closePath();
       ctx.fill();
-      this.runwaySegments.push({ x1: this.sx(a.thresholdX), y1: this.sy(a.thresholdY), x2: this.sx(b.thresholdX), y2: this.sy(b.thresholdY) });
     }
     ctx.font = `600 11px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    for (const rwy of this.airport.runways) {
-      // Label just beyond the threshold, on the approach side.
-      const { dx, dy } = headingVector(rwy.heading);
-      const off = 14 / this.scale + 0.15;
-      ctx.fillStyle = this.inUse.includes(rwy.id) ? COLORS.runway : COLORS.runwayIdle;
-      const rx = this.sx(rwy.thresholdX - dx * off);
-      const ry = this.sy(rwy.thresholdY - dy * off);
-      ctx.fillText(rwy.id, rx, ry);
-      this.staticRects.push({ x: rx - 10, y: ry - 7, w: 20, h: 14 });
+    for (const l of runwayLabels) {
+      // A dark halo keeps the number readable over a line or another runway.
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = this.airport.land ? COLORS.water : COLORS.scope;
+      ctx.strokeText(l.id, l.x, l.y);
+      ctx.fillStyle = l.active ? COLORS.runway : COLORS.runwayIdle;
+      ctx.fillText(l.id, l.x, l.y);
     }
-
-    // Published procedures for the runways in use: faint tracks, clipped to the airspace.
-    const procs = this.airport.procedures ?? [];
-    const shownFixes = procs.length > 0 ? this.procedureFixesInUse() : null;
-    if (procs.length > 0 && this.display.procedures) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(left, top, width, height);
-      ctx.clip();
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = COLORS.fix;
-      const depRunway = this.airport.preferredRunways.find((r) => this.inUse.includes(r));
-      for (const p of procs) {
-        const arrival = p.kind !== 'SID';
-        if (arrival ? !p.runways.some((r) => this.inUse.includes(r)) : !depRunway || !p.runways.includes(depRunway)) continue;
-        ctx.globalAlpha = p.kind === 'APPROACH' ? 0.35 : 0.22;
-        ctx.setLineDash(p.kind === 'SID' ? [2, 4] : []);
-        ctx.beginPath();
-        p.track.forEach((pt, i) => (i === 0 ? ctx.moveTo(this.sx(pt.x), this.sy(pt.y)) : ctx.lineTo(this.sx(pt.x), this.sy(pt.y))));
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    // Fixes. At airports with published procedures, the fixes of procedures not in use are drawn small and unnamed.
-    ctx.font = `10px ${FONT}`;
-    ctx.textBaseline = 'middle';
-    this.collectingStatic = true;
-    for (const f of this.airport.fixes) {
-      if (f.sameAs) continue; // drawn as the navaid it sits on
-      if (shownFixes && f.kind !== 'exit' && !shownFixes.has(f.name)) {
-        ctx.fillStyle = COLORS.fix;
-        ctx.globalAlpha = 0.45;
-        ctx.fillRect(this.sx(f.x) - 1, this.sy(f.y) - 1, 2, 2);
-        ctx.globalAlpha = 1;
-        continue;
-      }
-      this.drawFix(ctx, f, f.kind === 'exit' ? COLORS.exit : COLORS.fix);
-    }
-    this.collectingStatic = false;
+    ctx.lineWidth = 1;
 
     // Scale bar, bottom left inside the boundary.
-    const barNm = 5;
-    const bx = left + 12;
-    const by = top + height - 14;
+    ctx.font = `10px ${FONT}`;
     ctx.strokeStyle = COLORS.scale;
     ctx.beginPath();
     ctx.moveTo(bx, by - 4);
@@ -675,7 +717,40 @@ export class Radar {
 
     // Airport name, top left.
     ctx.font = `600 11px ${FONT}`;
-    ctx.fillText(`${this.airport.icao}  ${this.airport.city.toUpperCase()}`, left + 12, top + 18);
+    ctx.fillText(title, left + 12, top + 18);
+  }
+
+  /** The first spot around a fix where a name w px wide overlaps nothing placed yet, or null. */
+  private freeLabelSpot(f: Fix, w: number, own: Rect, box: { left: number; top: number; width: number; height: number }): Rect | null {
+    const { halfWidth: hw, halfHeight: hh } = this.airport.boundary;
+    const x = this.sx(f.x);
+    const y = this.sy(f.y);
+    const h = FIX_LABEL_PX + 3;
+    const gap = 8;
+    let cands: { x: number; y: number }[];
+    if (f.y >= hh - 0.01) cands = [{ x: x - w / 2, y: y + gap }, { x: x + 4, y: y + gap }, { x: x - w - 4, y: y + gap }, { x: x - w / 2, y: y + gap + h }];
+    else if (f.y <= -hh + 0.01) cands = [{ x: x - w / 2, y: y - gap - h }, { x: x + 4, y: y - gap - h }, { x: x - w - 4, y: y - gap - h }, { x: x - w / 2, y: y - gap - 2 * h }];
+    else if (f.x >= hw - 0.01) cands = [{ x: x - gap - w, y: y - h / 2 }, { x: x - gap - w, y: y - h - 2 }, { x: x - gap - w, y: y + 2 }];
+    else if (f.x <= -hw + 0.01) cands = [{ x: x + gap, y: y - h / 2 }, { x: x + gap, y: y - h - 2 }, { x: x + gap, y: y + 2 }];
+    else
+      cands = [
+        { x: x + gap, y: y - h / 2 }, // right
+        { x: x - gap - w, y: y - h / 2 }, // left
+        { x: x + 4, y: y - gap - h + 2 }, // above right
+        { x: x + 4, y: y + gap - 2 }, // below right
+        { x: x - w - 4, y: y - gap - h + 2 }, // above left
+        { x: x - w - 4, y: y + gap - 2 }, // below left
+        { x: x - w / 2, y: y - gap - h }, // above
+        { x: x - w / 2, y: y + gap }, // below
+      ];
+    for (const c of cands) {
+      const r = { x: c.x, y: c.y, w, h };
+      if (r.x < box.left + 1 || r.y < box.top + 1 || r.x + w > box.left + box.width - 1 || r.y + h > box.top + box.height - 1) continue;
+      if (this.staticRects.some((o) => o !== own && overlap(r, o) > 0 && !sameRect(o, own))) continue;
+      if (this.runwaySegments.some((seg) => segmentHitsRect(seg, r))) continue;
+      return r;
+    }
+    return null;
   }
 
   /** Fixes on the procedures that serve the runways in use (arrivals and approaches to any, SIDs from the departure runway), and published holds. */
@@ -690,7 +765,7 @@ export class Radar {
     return out;
   }
 
-  private drawFix(ctx: CanvasRenderingContext2D, f: Fix, color: string): void {
+  private drawFixSymbol(ctx: CanvasRenderingContext2D, f: Fix, color: string): void {
     const x = this.sx(f.x);
     const y = this.sy(f.y);
     ctx.strokeStyle = color;
@@ -738,29 +813,24 @@ export class Radar {
       ctx.closePath();
       ctx.stroke();
     }
-    if (this.collectingStatic) this.staticRects.push({ x: x - 6, y: y - 6, w: 12, h: 12 });
-    if (!this.display.fixNames && f.kind !== 'exit') return;
+  }
+
+  /** A fix highlighted on the dynamic layer (the selected departure's exit), with its name beside it. */
+  private drawFix(ctx: CanvasRenderingContext2D, f: Fix, color: string): void {
+    this.drawFixSymbol(ctx, f, color);
     const { halfWidth: hw, halfHeight: hh } = this.airport.boundary;
-    const labelW = ctx.measureText(f.name).width;
-    let lx = x + 13;
-    let ly = y;
+    const x = this.sx(f.x);
+    const y = this.sy(f.y);
+    ctx.font = `${FIX_LABEL_PX}px ${FONT}`;
+    ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    // On the east edge, or close enough that the name would run past it: name on the left.
-    if (f.x >= hw - 0.01 || lx + labelW > this.sx(hw) - 2) lx = x - 13 - labelW;
-    if (f.y >= hh - 0.01) {
-      lx = x - labelW / 2;
-      ly = y + 16;
-    }
-    if (f.y <= -hh + 0.01) {
-      lx = x - labelW / 2;
-      ly = y - 15;
-    }
-    // Generated reference points get a fainter name than published fixes.
-    const faint = f.kind !== 'exit' && f.source !== 'real';
-    if (faint) ctx.globalAlpha = 0.65;
+    const w = ctx.measureText(f.name).width;
+    let lx = x + 10;
+    let ly = y;
+    if (f.x >= hw - 0.01 || lx + w > this.sx(hw) - 2) lx = x - 10 - w;
+    if (f.y >= hh - 0.01) [lx, ly] = [x - w / 2, y + 14];
+    if (f.y <= -hh + 0.01) [lx, ly] = [x - w / 2, y - 13];
     ctx.fillText(f.name, lx, ly);
-    if (faint) ctx.globalAlpha = 1;
-    if (this.collectingStatic) this.staticRects.push({ x: lx - 1, y: ly - 7, w: labelW + 2, h: 14 });
   }
 
   // -------------------------------------------------------------------------
@@ -969,6 +1039,10 @@ export class Radar {
     this.labelRects.set(ac.id, { x: rx, y: ry, w: bw, h: bh, px, py });
     this.hitTargets.push({ id: ac.id, sx: px, sy: py, bx: rx, by: ry, bw, bh });
   }
+}
+
+function sameRect(a: Rect, b: Rect): boolean {
+  return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 }
 
 function overlap(a: Rect, b: Rect): number {
