@@ -1,6 +1,6 @@
 {
   "name": "atc-sim",
-  "version": "0.26.0",
+  "version": "0.27.0",
   "private": true,
   "type": "module",
   "description": "Browser ATC simulator with a headless, deterministic simulation engine",
@@ -16,6 +16,7 @@
     "edge": "tsx tools/autoEdge.ts",
     "replay": "tsx tools/replay.ts",
     "nav:check": "tsx tools/nav-check.ts",
+    "cifp": "tsx tools/cifp-extract.ts",
     "build:bridge": "node tools/build-bridge.mjs",
     "bridge": "tsx src/ai/bridge.ts"
   },

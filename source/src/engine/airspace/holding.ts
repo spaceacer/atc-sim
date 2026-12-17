@@ -23,9 +23,13 @@ export function startHold(
   point: { x: number; y: number },
   fix: string | null,
   turn: 'L' | 'R',
+  /** Published inbound course, degrees true (default: as the aircraft arrives at the fix). */
+  publishedInbound?: number,
+  /** Published outbound leg time, seconds (default HOLD_LEG_SEC). */
+  legSec?: number,
 ): HoldState {
   const here = fix === null;
-  const inbound = here ? ac.heading : bearing(ac.x, ac.y, point.x, point.y);
+  const inbound = publishedInbound ?? (here ? ac.heading : bearing(ac.x, ac.y, point.x, point.y));
   const hold: HoldState = {
     fix,
     x: point.x,
@@ -35,6 +39,7 @@ export function startHold(
     phase: here ? 'turnOut' : 'entry',
     timer: 0,
   };
+  if (legSec !== undefined && legSec > 0) hold.legSec = legSec;
   ac.lateralMode = 'hold';
   ac.hold = hold;
   ac.route = [];
@@ -67,7 +72,7 @@ export function updateHoldGuidance(ac: Aircraft, dt: number): void {
       ac.turnDirection = h.turn;
       if (Math.abs(headingDiff(ac.heading, outbound)) < 1) {
         h.phase = 'outbound';
-        h.timer = Math.round(HOLD_LEG_SEC / dt);
+        h.timer = Math.round((h.legSec ?? HOLD_LEG_SEC) / dt);
       }
       break;
     case 'outbound':

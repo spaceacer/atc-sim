@@ -5,17 +5,21 @@
 //  Departures: appear holding short of the preferred runway in use, with an
 //  assigned exit fix and the minimum altitude to leave at.
 
-import type { Aircraft, Airport, FleetMix, SpawnProfile } from '../types.js';
+import type { Aircraft, Airport, AirportProcedure, FleetMix, RunwayEnd, SpawnProfile } from '../types.js';
 import { TYPE_DATA, performanceOf, type TypeData } from '../aircraft/performance.js';
 import { bearing, distance, normHeading } from '../geometry.js';
 import { nextFloat, nextInt, pick, type RngState } from '../rng.js';
-import { findRunway } from '../airspace/airport.js';
+import { findFix, findRunway } from '../airspace/airport.js';
 
 const ARRIVAL_ALTITUDES = [4000, 5000, 6000, 7000, 8000] as const;
 const EXIT_ALTITUDES = [9000, 10000, 11000, 12000] as const;
 const ARRIVAL_SPEED = 250;
 const DEPARTURE_SPEED = 250;
 const DEPARTURE_INITIAL_ALTITUDE = 5000;
+/** A normal climb, feet gained per nm flown (about 2,000 ft/min at 250 kt, less a margin). */
+const CLIMB_FT_PER_NM = 400;
+/** Lowest exit altitude given to a departure on a short SID, above the field's base. */
+const MIN_SID_EXIT_FT = 5000;
 /** Departures fly runway heading until this height above the field, ft. */
 export const DEPARTURE_TURN_HEIGHT = 500;
 /** Keep spawns this far from existing traffic (unless 1,000 ft apart). */
@@ -73,9 +77,14 @@ export function trySpawnArrival(
   dt: number,
   nextId: number,
   mix?: FleetMix,
+  runwaysInUse?: readonly string[],
 ): { aircraft: Aircraft; where: string } | null {
   const timer = spawner.arrivals;
   if (!due(timer, profile, tick)) return null;
+  const stars = (airport.procedures ?? []).filter(
+    (p) => p.kind === 'STAR' && p.entry && p.legs.length > 0 && (!runwaysInUse || p.runways.some((r) => runwaysInUse.includes(r))),
+  );
+  if (stars.length > 0) return spawnOnStar(spawner, rng, profile, airport, traffic, tick, dt, nextId, stars, mix);
 
   const { halfWidth: hw, halfHeight: hh } = airport.boundary;
   const gates = airport.entryGates ?? [];
@@ -140,6 +149,88 @@ export function trySpawnArrival(
   return { aircraft, where: chosen.gate ? `${from} via ${chosen.gate}` : from };
 }
 
+/**
+ * An arrival on a published STAR: it appears where the STAR's path enters the
+ * airspace, flying it (route loaded, lateral only), at the altitude published
+ * for its first fix inside the airspace. Each entry point is equally likely,
+ * whatever the number of transitions through it.
+ */
+function spawnOnStar(
+  spawner: SpawnerState,
+  rng: RngState,
+  profile: SpawnProfile,
+  airport: Airport,
+  traffic: readonly Aircraft[],
+  tick: number,
+  dt: number,
+  nextId: number,
+  stars: readonly AirportProcedure[],
+  mix?: FleetMix,
+): { aircraft: Aircraft; where: string } | null {
+  const timer = spawner.arrivals;
+  const groups = new Map<string, AirportProcedure[]>();
+  for (const p of stars) {
+    const key = `${p.entry!.from ?? p.name}|${p.entry!.x}|${p.entry!.y}`;
+    const g = groups.get(key);
+    if (g) g.push(p);
+    else groups.set(key, [p]);
+  }
+  const entries = [...groups.values()];
+  let chosen: { star: AirportProcedure; altitude: number } | null = null;
+  for (let attempt = 0; attempt < SPAWN_ATTEMPTS && !chosen; attempt++) {
+    const star = pick(rng, pick(rng, entries));
+    const altitude = starEntryAltitude(star, airport, rng);
+    if (isClear(star.entry!.x, star.entry!.y, altitude, traffic)) chosen = { star, altitude };
+  }
+  if (!chosen) {
+    timer.nextTick = tick + Math.round(RETRY_SEC / dt);
+    return null;
+  }
+  const { star, altitude } = chosen;
+  const typeInfo = pickType(rng, airport, mix);
+  const callsign = newCallsign(rng, airport, spawner.usedCallsigns);
+  timer.spawned++;
+  schedule(timer, profile, rng, tick, dt);
+  const aircraft = baseAircraft(nextId, callsign, typeInfo.type, typeInfo.category, tick);
+  const perf = performanceOf(aircraft);
+  const first = star.legs[0];
+  let speed = Math.min(ARRIVAL_SPEED, perf.maxSpeed);
+  if (first.speed && first.speed.kind !== 'atOrAbove') speed = Math.min(speed, first.speed.kt);
+  const heading = Math.round(star.entry!.heading) || 360;
+  Object.assign(aircraft, {
+    isArrival: true,
+    status: 'airborne',
+    x: star.entry!.x,
+    y: star.entry!.y,
+    altitude,
+    targetAltitude: altitude,
+    heading,
+    targetHeading: heading,
+    speed,
+    targetSpeed: speed,
+    lateralMode: 'direct',
+    route: star.legs.map((l) => l.fix),
+    procedure: star.id,
+    routeEndHeading: star.endHeading ?? null,
+  } satisfies Partial<Aircraft>);
+  const from = compassName(star.entry!.x, star.entry!.y);
+  return { aircraft, where: `${from} on the ${star.name} arrival` };
+}
+
+/**
+ * Altitude an arrival enters at: the restriction of the first fix ahead that
+ * has one (the upper limit of a window, the floor of "at or above"), rounded up
+ * to a thousand feet, between 4,000 ft and 17,000 ft above the field's base.
+ */
+function starEntryAltitude(star: AirportProcedure, airport: Airport, rng: RngState): number {
+  const base = altitudeBase(airport);
+  const leg = star.legs.find((l) => l.alt);
+  let alt: number;
+  if (leg?.alt) alt = Math.ceil(leg.alt.ft / 1000) * 1000;
+  else alt = pick(rng, ARRIVAL_ALTITUDES) + base;
+  return Math.max(base + 4000, Math.min(base + 17000, alt));
+}
+
 /** Move a point on the boundary by `d` nm along its edge, staying CORNER_INSET_NM from the corners. */
 function slideAlongEdge(x: number, y: number, d: number, airport: Airport): { x: number; y: number } {
   const { halfWidth: hw, halfHeight: hh } = airport.boundary;
@@ -175,8 +266,16 @@ export function trySpawnDeparture(
 
   const typeInfo = pickType(rng, airport, mix);
   const callsign = newCallsign(rng, airport, spawner.usedCallsigns);
-  const exit = pick(rng, exits);
-  const exitAltitude = pick(rng, EXIT_ALTITUDES) + altitudeBase(airport);
+  // A published SID for the runway, if the airport has them: each exit gate equally likely.
+  const sid = pickSid(rng, airport, runway.id);
+  const exit = sid?.exitGate ? findFix(airport, sid.exitGate) ?? pick(rng, exits) : pick(rng, exits);
+  let exitAltitude = pick(rng, EXIT_ALTITUDES) + altitudeBase(airport);
+  if (airport.procedures) {
+    // An exit reached quickly (a short SID, or a gate close to the field): no higher than a normal climb gets on the way.
+    const len = sid?.exitGate === exit.name ? sidLengthNm(airport, runway, sid) : distance(runway.thresholdX, runway.thresholdY, exit.x, exit.y);
+    const reach = altitudeBase(airport) + Math.floor((len * CLIMB_FT_PER_NM) / 1000) * 1000;
+    exitAltitude = Math.max(altitudeBase(airport) + MIN_SID_EXIT_FT, Math.min(exitAltitude, reach));
+  }
   timer.spawned++;
   schedule(timer, profile, rng, tick, dt);
 
@@ -196,7 +295,42 @@ export function trySpawnDeparture(
     exitFix: exit.name,
     exitAltitude,
   } satisfies Partial<Aircraft>);
+  if (sid) {
+    // Cleared via the SID: flown after takeoff (runway heading until 500 ft, then fix to fix).
+    aircraft.procedure = sid.id;
+    aircraft.route = sid.legs.map((l) => l.fix);
+    if (aircraft.route.length > 0) aircraft.lateralMode = 'direct';
+  }
   return { aircraft, where: runway.id };
+}
+
+/** Length of a SID's route from the runway to its exit gate, nm. */
+function sidLengthNm(airport: Airport, runway: RunwayEnd, sid: AirportProcedure): number {
+  let x = runway.thresholdX;
+  let y = runway.thresholdY;
+  let len = 0;
+  for (const l of sid.legs) {
+    const f = findFix(airport, l.fix);
+    if (!f) continue;
+    len += distance(x, y, f.x, f.y);
+    x = f.x;
+    y = f.y;
+  }
+  return len;
+}
+
+/** A SID published for this runway (null if the airport has none): exit gates equally likely, then the variants through each. */
+function pickSid(rng: RngState, airport: Airport, runwayId: string): AirportProcedure | null {
+  const sids = (airport.procedures ?? []).filter((p) => p.kind === 'SID' && p.runways.includes(runwayId));
+  if (sids.length === 0) return null;
+  const groups = new Map<string, AirportProcedure[]>();
+  for (const p of sids) {
+    const key = p.exitGate ?? '';
+    const g = groups.get(key);
+    if (g) g.push(p);
+    else groups.set(key, [p]);
+  }
+  return pick(rng, pick(rng, [...groups.values()]));
 }
 
 function baseAircraft(

@@ -967,6 +967,18 @@ code {
   gap: 8px;
 }
 
+.airport-region {
+  margin: 6px 0 -2px;
+  font: 600 10px var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--m-faint);
+}
+
+.airport-region:first-child {
+  margin-top: 0;
+}
+
 .airport {
   display: grid;
   gap: 4px;

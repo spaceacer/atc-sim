@@ -26,7 +26,8 @@ import type { Aircraft, Airport, RunwayEnd, Wind } from '../types.js';
 import type { Performance } from '../aircraft/performance.js';
 import { FT_PER_NM, headingDiff, normHeading, runwayRelative } from '../geometry.js';
 import { turnRadius } from '../aircraft/flight.js';
-import { findRunway, tailwind } from './airport.js';
+import { findFix, findRunway, tailwind } from './airport.js';
+import { steerRoute } from './navigation.js';
 
 const DEG = Math.PI / 180;
 
@@ -65,6 +66,19 @@ export type ApproachOutcome =
 
 const NONE: ApproachOutcome = { kind: 'none' };
 
+/**
+ * Position relative to the runway's landing threshold: the runway end moved on
+ * by its displaced threshold distance, if any (alongTrack measured from there).
+ */
+export function landingRelative(ac: { x: number; y: number }, runway: RunwayEnd): { alongTrack: number; crossTrack: number } {
+  const rel = runwayRelative(ac.x, ac.y, runway.thresholdX, runway.thresholdY, runway.heading);
+  if (runway.displacedM) rel.alongTrack -= runway.displacedM / 1852;
+  return rel;
+}
+
+/** A route fix within this distance of the extended centreline counts as on it (a published IF or FAF), nm. */
+const ON_CENTRELINE_NM = 0.5;
+
 /** Check whether a new approach or landing clearance can be accepted right now. */
 export function checkLandingClearance(
   ac: Aircraft,
@@ -72,6 +86,7 @@ export function checkLandingClearance(
   runwayId: string,
   wind: Wind,
   inUse: readonly string[],
+  viaFixes = false,
 ): { ok: true; runway: RunwayEnd } | { ok: false; reason: string } {
   if (ac.status !== 'airborne') return { ok: false, reason: 'not airborne' };
   const runway = findRunway(airport, runwayId);
@@ -83,10 +98,12 @@ export function checkLandingClearance(
   if (!inUse.includes(runway.id)) {
     return { ok: false, reason: `runway ${runway.id} not in use, tailwind ${Math.round(tw)} kt` };
   }
-  const rel = runwayRelative(ac.x, ac.y, runway.thresholdX, runway.thresholdY, runway.heading);
+  const rel = landingRelative(ac, runway);
   if (rel.alongTrack < MIN_CLEARANCE_ALONG) {
     return { ok: false, reason: `already past the runway ${runway.id} threshold` };
   }
+  // Cleared via published approach fixes (the route): the pilot flies them, so heading and height limits do not apply.
+  if (viaFixes) return { ok: true, runway };
   const angle = Math.abs(headingDiff(ac.heading, runway.heading));
   if (angle > MAX_CLEARANCE_ANGLE) {
     return {
@@ -117,11 +134,18 @@ export function updateApproachGuidance(
   const runway = findRunway(airport, ac.runway);
   if (!runway) return NONE;
 
-  const rel = runwayRelative(ac.x, ac.y, runway.thresholdX, runway.thresholdY, runway.heading);
+  const rel = landingRelative(ac, runway);
 
   if (ac.lateralMode === 'approach') {
     const prev = ac.lastCrossTrack;
     ac.lastCrossTrack = rel.crossTrack;
+    // Flying the approach's published fixes: follow them; capture only once the next one is on the centreline.
+    const viaRoute = ac.route.length > 0;
+    if (viaRoute) {
+      steerRoute(ac, airport);
+      const next = ac.route.length > 0 ? findFix(airport, ac.route[0]) : undefined;
+      if (next && Math.abs(landingRelative(next, runway).crossTrack) > ON_CENTRELINE_NM) return NONE;
+    }
     if (rel.alongTrack <= MIN_CLEARANCE_ALONG || rel.alongTrack > MAX_CAPTURE_RANGE) return NONE;
 
     const angle = headingDiff(runway.heading, ac.heading); // + = aircraft heading right of runway
@@ -134,6 +158,7 @@ export function updateApproachGuidance(
       const crossed = prev !== null && Math.sign(prev) !== Math.sign(rel.crossTrack) && prev !== 0;
       if ((converging && Math.abs(rel.crossTrack) <= lead) || crossed || Math.abs(rel.crossTrack) < 0.02) {
         ac.lateralMode = 'localizer';
+        ac.route = [];
         ac.turnDirection = null;
         trackCentreline(ac, runway.heading, rel.crossTrack);
         return { kind: 'captured', runway: runway.id };
@@ -143,6 +168,7 @@ export function updateApproachGuidance(
     // Not there yet. Keep the controller's heading if it joins in time; otherwise join by itself.
     // Judged on the assigned heading, not the present one: an aircraft still turning onto
     // an intercept heading given with the clearance ("C 225 L 27") must not be overridden.
+    if (viaRoute) return NONE;
     const assigned = headingDiff(runway.heading, ac.targetHeading);
     if (!meetsCentrelineInTime(rel.alongTrack, rel.crossTrack, assigned)) {
       ac.targetHeading = joinHeading(runway.heading, rel.crossTrack);
@@ -179,7 +205,7 @@ export function checkThreshold(
   if ((ac.lateralMode !== 'localizer' && ac.lateralMode !== 'approach') || ac.runway === null) return NONE;
   const runway = findRunway(airport, ac.runway);
   if (!runway) return NONE;
-  const rel = runwayRelative(ac.x, ac.y, runway.thresholdX, runway.thresholdY, runway.heading);
+  const rel = landingRelative(ac, runway);
   if (ac.lateralMode === 'approach') {
     return rel.alongTrack > 0 ? NONE : { kind: 'missed', runway: runway.id, reason: 'reached the runway without lining up' };
   }

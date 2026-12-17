@@ -3,7 +3,7 @@
 
 import type { Aircraft, Airport, Fix, SimState } from '../engine/index.js';
 import type { GroundAirport } from '../engine/ground/types.js';
-import { HOLD_LEG_SEC, MIN_LATERAL_NM, findFix, findRunway, headingVector } from '../engine/index.js';
+import { HOLD_LEG_SEC, MIN_LATERAL_NM, describeAltitude, findFix, findRunway, headingVector, legFor } from '../engine/index.js';
 
 export type Palette = Record<
   | 'outside' | 'scope' | 'boundary' | 'grid' | 'runway' | 'runwayIdle' | 'centreline' | 'fix' | 'exit' | 'blip'
@@ -55,12 +55,14 @@ export interface RadarDisplay {
   leaderSec: number; // leader line length in seconds of flight; 0 = none
   rangeRings: boolean; // every 10 nm around the airport
   fixNames: boolean;
+  /** Published procedure tracks for the runways in use (airports that have them). */
+  procedures: boolean;
   conflictAlerts: boolean; // show predicted conflicts in orange
   trailColours: boolean; // trails coloured by altitude, with a legend
   trailsSelectedOnly: boolean; // draw the trail of the selected aircraft only
 }
 
-export const DEFAULT_DISPLAY: RadarDisplay = { labelPx: 11, leaderSec: 10, rangeRings: false, fixNames: true, conflictAlerts: true, trailColours: true, trailsSelectedOnly: false };
+export const DEFAULT_DISPLAY: RadarDisplay = { labelPx: 11, leaderSec: 10, rangeRings: false, fixNames: true, procedures: true, conflictAlerts: true, trailColours: true, trailsSelectedOnly: false };
 const BLIP_HIT_PX = 14;
 
 export interface Prev {
@@ -615,12 +617,42 @@ export class Radar {
       this.staticRects.push({ x: rx - 10, y: ry - 7, w: 20, h: 14 });
     }
 
-    // Fixes.
+    // Published procedures for the runways in use: faint tracks, clipped to the airspace.
+    const procs = this.airport.procedures ?? [];
+    const shownFixes = procs.length > 0 ? this.procedureFixesInUse() : null;
+    if (procs.length > 0 && this.display.procedures) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(left, top, width, height);
+      ctx.clip();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = COLORS.fix;
+      const depRunway = this.airport.preferredRunways.find((r) => this.inUse.includes(r));
+      for (const p of procs) {
+        const arrival = p.kind !== 'SID';
+        if (arrival ? !p.runways.some((r) => this.inUse.includes(r)) : !depRunway || !p.runways.includes(depRunway)) continue;
+        ctx.globalAlpha = p.kind === 'APPROACH' ? 0.35 : 0.22;
+        ctx.setLineDash(p.kind === 'SID' ? [2, 4] : []);
+        ctx.beginPath();
+        p.track.forEach((pt, i) => (i === 0 ? ctx.moveTo(this.sx(pt.x), this.sy(pt.y)) : ctx.lineTo(this.sx(pt.x), this.sy(pt.y))));
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Fixes. At airports with published procedures, the fixes of procedures not in use are drawn small and unnamed.
     ctx.font = `10px ${FONT}`;
     ctx.textBaseline = 'middle';
     this.collectingStatic = true;
     for (const f of this.airport.fixes) {
       if (f.sameAs) continue; // drawn as the navaid it sits on
+      if (shownFixes && f.kind !== 'exit' && !shownFixes.has(f.name)) {
+        ctx.fillStyle = COLORS.fix;
+        ctx.globalAlpha = 0.45;
+        ctx.fillRect(this.sx(f.x) - 1, this.sy(f.y) - 1, 2, 2);
+        ctx.globalAlpha = 1;
+        continue;
+      }
       this.drawFix(ctx, f, f.kind === 'exit' ? COLORS.exit : COLORS.fix);
     }
     this.collectingStatic = false;
@@ -644,6 +676,18 @@ export class Radar {
     // Airport name, top left.
     ctx.font = `600 11px ${FONT}`;
     ctx.fillText(`${this.airport.icao}  ${this.airport.city.toUpperCase()}`, left + 12, top + 18);
+  }
+
+  /** Fixes on the procedures that serve the runways in use (arrivals and approaches to any, SIDs from the departure runway), and published holds. */
+  private procedureFixesInUse(): Set<string> {
+    const out = new Set<string>();
+    const depRunway = this.airport.preferredRunways.find((r) => this.inUse.includes(r));
+    for (const p of this.airport.procedures ?? []) {
+      const used = p.kind === 'SID' ? depRunway !== undefined && p.runways.includes(depRunway) : p.runways.some((r) => this.inUse.includes(r));
+      if (used) for (const l of p.legs) out.add(l.fix);
+    }
+    for (const h of this.airport.holds ?? []) out.add(h.fix);
+    return out;
   }
 
   private drawFix(ctx: CanvasRenderingContext2D, f: Fix, color: string): void {
@@ -730,7 +774,8 @@ export class Radar {
     ctx.fillStyle = COLORS.selected;
     ctx.font = `10px ${FONT}`;
     ctx.textBaseline = 'middle';
-    if (ac.lateralMode === 'direct' && ac.route.length > 0 && ac.status === 'airborne') {
+    const flyingRoute = (ac.lateralMode === 'direct' || ac.lateralMode === 'approach') && ac.route.length > 0;
+    if (flyingRoute && ac.status === 'airborne') {
       ctx.setLineDash([4, 5]);
       ctx.globalAlpha = 0.7;
       ctx.beginPath();
@@ -742,6 +787,17 @@ export class Radar {
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
+    }
+    // On a published procedure: its restrictions next to the fixes still ahead (a departure's before takeoff too).
+    if (flyingRoute && ac.procedure) {
+      ctx.textAlign = 'left';
+      for (const name of ac.route) {
+        const leg = legFor(this.airport, ac, name);
+        const f = findFix(this.airport, name);
+        if (!leg || !f) continue;
+        const text = [describeAltitude(leg), leg.speed ? `${leg.speed.kt}${leg.speed.kind === 'atOrBelow' ? '-' : leg.speed.kind === 'atOrAbove' ? '+' : ''}kt` : ''].filter((t) => t).join(' ');
+        if (text) ctx.fillText(text, this.sx(f.x) + 8, this.sy(f.y) + 11);
+      }
     }
     if (ac.lateralMode === 'hold' && ac.hold) this.drawHold(ac);
     const exit = ac.exitFix ? findFix(this.airport, ac.exitFix) : undefined;
@@ -766,7 +822,7 @@ export class Radar {
     const sx = uy * side; // unit vector toward the hold side
     const sy = -ux * side;
     const r = Math.max(ac.speed, 150) / 3600 / ((3 * Math.PI) / 180); // turn radius, nm
-    const leg = (Math.max(ac.speed, 150) / 3600) * HOLD_LEG_SEC;
+    const leg = (Math.max(ac.speed, 150) / 3600) * (h.legSec ?? HOLD_LEG_SEC);
     const pts: { x: number; y: number }[] = [];
     const arc = (cx: number, cy: number, startX: number, startY: number) => {
       // Half circle from start around (cx, cy), turning in the hold direction.

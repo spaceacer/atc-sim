@@ -34,6 +34,7 @@ export interface Settings {
   leaderSec: number;
   rangeRings: boolean;
   fixNames: boolean;
+  procedures: boolean;
 
   arrivals: 'fewer' | 'normal' | 'more';
   departures: 'fewer' | 'normal' | 'more';
@@ -73,6 +74,7 @@ export const DEFAULT_SETTINGS: Settings = {
   leaderSec: 10,
   rangeRings: false,
   fixNames: true,
+  procedures: true,
   arrivals: 'normal',
   departures: 'normal',
   turboprops: 'normal',
@@ -136,6 +138,7 @@ const GROUPS: readonly Group[] = [
       },
       { key: 'rangeRings', label: 'Range rings every 10 nm' },
       { key: 'fixNames', label: 'Fix names' },
+      { key: 'procedures', label: 'Published procedures', hint: 'Airports with published SIDs, STARs and approaches: their tracks for the runways in use, faintly. The selected aircraft\'s procedure is drawn with its altitude restrictions.' },
     ],
   },
   {
@@ -298,6 +301,7 @@ export function radarDisplayFor(s: Settings): RadarDisplay {
     leaderSec: s.leaderSec,
     rangeRings: s.rangeRings,
     fixNames: s.fixNames,
+    procedures: s.procedures,
     conflictAlerts: s.conflictAlerts,
     trailColours: s.showTrails && s.trailByAltitude,
     trailsSelectedOnly: s.trailsFor === 'selected',

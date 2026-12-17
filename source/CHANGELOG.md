@@ -9,6 +9,42 @@ While the major version is 0, a minor release may also change behaviour that
 saved sessions or trained agents rely on; such changes are listed under
 **Changed**.
 
+## 0.27.0 - 2026-12-17
+
+### Added
+- **15 US airports with their published procedures** (approach radar): Atlanta (KATL),
+  Denver (KDEN), New York JFK (KJFK), LaGuardia (KLGA), San Francisco (KSFO), Los Angeles
+  (KLAX), Boston (KBOS), Seattle (KSEA), Las Vegas (KLAS), Washington National (KDCA),
+  Honolulu (PHNL), San Diego (KSAN), Vail/Eagle County (KEGE, a 6,547 ft mountain field),
+  San Juan (TJSJ) and Anchorage (PANC). They are listed under their own heading in the
+  airport menu.
+- **FAA coded procedure data.** Runways, fixes, STARs, SIDs, instrument approaches and
+  holds come from the FAA CIFP (ARINC 424-18, public domain), cycle 2612 (effective
+  26 Nov to 24 Dec 2026). `tools/cifp/arinc424.ts` reads the records, `npm run cifp`
+  extracts an airport into `src/data/procedures/faa/`, and
+  `src/data/procedures/build.ts` builds the map: true runway headings with displaced
+  thresholds, every procedure variant in published order cut to the airspace, with its
+  altitude windows and speed limits. Only two kinds of point are generated: exit gates
+  where a SID leaves the airspace and STAR entry points; neither takes a made-up fix name.
+- **Flying procedures.** Arrivals appear on a STAR where it enters the airspace and fly it;
+  departures get a SID for their runway, with their exit gate on it. New commands:
+  `C <procedure>` (`C SERFR4`, `C TRUKN2`, `C I28L`), `DV` / `CV` (descend or climb via the
+  published restrictions). A heading leaves the procedure; direct to a fix on it resumes
+  it after that fix. `H <fix>` at a fix with a published hold flies it as published
+  (inbound course, turns, leg time). `L`/`I` for an aircraft flying an approach's fixes
+  clears it via them and it captures the final on the centreline.
+- **Scope:** the procedures for the runways in use are drawn faintly (SIDs dashed); the
+  selected aircraft shows its route with the restrictions at each fix. Fixes off those
+  procedures are small unnamed dots. Setting "Published procedures" turns the tracks off.
+  Strips show the procedure (for example "SERFR4 DV").
+
+### Changed
+- Runways can have a displaced landing threshold (`displacedM`) and a named approach type
+  (`approachLabel`); landing checks and the glidepath use the landing threshold.
+- Auto's stack floor is at least the field elevation rounded down to 1,000 ft (needed at
+  Eagle County; unchanged at the existing maps).
+- Existing maps (VABB, VOBL, XDEM) are unchanged: same traffic and same replays.
+
 ## 0.26.0 - 2026-12-09
 
 ### Fixed

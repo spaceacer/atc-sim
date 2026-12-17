@@ -6,7 +6,7 @@ Two modes: **Approach radar** (vector, sequence and clear arrivals and
 departures) and **Ground** (push back, taxi and hold aircraft at Mumbai or on a practice
 airport while the tower and the airborne traffic run automatically).
 
-**Version 0.26.0.** The project follows Semantic Versioning (`MAJOR.MINOR.PATCH`);
+**Version 0.27.0.** The project follows Semantic Versioning (`MAJOR.MINOR.PATCH`);
 what changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 In the approach mode, arrivals enter from the edge of a rectangular airspace
@@ -19,12 +19,19 @@ clearance.
 
 Maps: **Mumbai CSMIA (VABB)** with its real crossing runways 09/27 and 14/32,
 **Bengaluru Kempegowda (VOBL)** with its two parallel runways 09L/27R and
-09R/27L (approach radar only), and a single-runway practice field.
+09R/27L (approach radar only), a single-runway practice field, and **15 US
+airports flying their published procedures** (approach radar): Atlanta
+(KATL), Denver (KDEN), New York JFK (KJFK) and LaGuardia (KLGA), San Francisco
+(KSFO), Los Angeles (KLAX), Boston (KBOS), Seattle (KSEA), Las Vegas (KLAS),
+Washington National (KDCA), Honolulu (PHNL), San Diego (KSAN), Vail/Eagle
+County (KEGE), San Juan (TJSJ) and Anchorage (PANC). Their runways, STARs,
+SIDs, instrument approaches and holds come from the FAA's coded procedure
+data (see Navigation data).
 
 ## Play
 
 **No install:** play at <https://spaceacer.github.io/atc-sim/>, or double-click
-`ATC-Sim-0.26.0.html` (everything is inside that one file).
+`ATC-Sim-0.27.0.html` (everything is inside that one file).
 
 The game opens on the **main menu**: pick the airport, the position
 (**Approach radar** or **Ground**, where the airport offers it) and the
@@ -84,6 +91,8 @@ anywhere goes to the command line.
 | `C 3` | Climb or descend to 3,000 ft. Add `X` to expedite (double rate). |
 | `C OPAKA` | Direct to a fix. Several fixes make a route: `C NMB DOGAP`. After the last fix the aircraft keeps its heading. |
 | `S 210` | Speed 210 kt. |
+| `C SERFR4` | Fly a published procedure (airports with procedures): a STAR, SID or approach by its chart name (`C BDEGA4`, `C TRUKN2`, `C I28L`). An arrival joins at the next fix ahead on the variant for the runways in use; a departure takes the whole SID for its runway toward its exit gate. A heading leaves the procedure; `C` to a fix on it resumes it after that fix. |
+| `DV` / `CV` | Descend via / climb via: follow the procedure's published altitude and speed restrictions (arrivals descend to each window's floor and slow down for the limits; departures climb to the lowest ceiling ahead and keep the speed limits). An altitude or speed instruction cancels that part. |
 | `L 27` | Cleared to land. The runway must be in use, the aircraft within 60° of its heading, at or below 3,000 ft above the field and not past the threshold. It keeps your heading if that meets the centreline at least 3 nm out, otherwise it turns by itself to join (at most 30° off the runway heading). It holds its altitude until established, then follows the glidepath, slows to its type's approach speed and lands. The glidepath aims at the touchdown zone 300 m past the threshold, like an ILS: about 50 ft over the threshold, touchdown at the aiming point. |
 | `I 27` | Cleared to intercept: the same as `L` by default. With **Settings > Rules > Separate landing clearance** it is the approach clearance only, and `L` must follow before the set distance (2, 4 or 6 nm) or the aircraft goes around. |
 | `W` | Line up and wait. Lining up takes 10 s, and the aircraft only appears on the scope once it is lined up (the strip counts down); a `T` given while lining up starts the roll once lined up, and `T` from holding short is a rolling start, 4 s quicker. `W 32` lines up on another runway; `W 27 N4` lines up at an intersection. Allowed behind a landing aircraft (or a departure) on the same runway once it is 600 m or more beyond the line-up point; takeoff waits until the runway is clear. Multiple line-ups: a departure can line up 600 m or more behind (or ahead of) another one lined up and waiting on the same runway, so a small aircraft at an intersection can go first while a heavy lines up at the threshold behind it. Never ahead of one cleared to roll. |
@@ -91,6 +100,12 @@ anywhere goes to the command line.
 | `TI` | Cleared for immediate takeoff: the same as `T`, but the crew lines up and rolls without delay, about 3 s instead of 6 (or the rest of a line-up already started is cut to 3 s). `TI 27 N4` works like `T 27 N4`. |
 | `H` | Hold at present position. `H NMB` holds at a fix. Right turns and 1-minute legs; add `L` for left turns. Any heading, direct or landing clearance leaves the hold. For a departure holding short: `H N4` (or `H 27 N4`) sends it to intersection holding point N4, if enough runway is left for the type, and later `W` and `T` use it; `H 27` sends it back to full length. Taxiing is instant in this mode. |
 | `A` | Go around (on final: runway heading, 3,000 ft, counts as a go-around). Before the aircraft is established it just cancels the landing clearance. For a departure: rejects the takeoff while rolling below V1 (about 10 kt below lift-off speed); it stops, then taxis at 15 kt to the nearest exit or taxiway ahead and is back holding short (40 s if there is no exit ahead). Above V1 the pilot refuses ("unable, past V1") and takes off. With a takeoff clearance not yet rolling, `A` withdraws the clearance and the aircraft stays (or finishes lining up); a second `A` cancels the line-up. Cancelling a line-up part way: the aircraft backs off to its holding point in the time it spent lining up. Cancelling once lined up: it cannot turn back, so it vacates ahead at the nearest exit (taxiing at 15 kt, occupying the runway until it turns off) and taxis back to the full-length holding point. |
+
+At airports with procedures, `H OLYMM` with no turn given flies the published
+hold at that fix (inbound course, turn direction and leg time from the chart).
+`L 28L` or `I 28L` for an aircraft flying an approach's fixes (`C I28L`)
+clears it via those fixes: it captures the final when it reaches the
+centreline, with no angle or height check.
 
 Chain clauses on one line: `IGO451 C OPAKA C 11 T`. Headings, routes and
 altitudes given before takeoff are flown after departure; departures hold
@@ -193,11 +208,11 @@ session. Messages list each command with the reason, prefixed `AUTO`.
 - **Taking over.** Send any command to an aircraft and it is yours; the controller
   keeps clear of it. `AUTO <callsign>` hands it back. Turning Auto off returns full
   control. The score box is labelled "autonomous play" while Auto is on.
-- **Limits (0.26.0).** Approach mode only; it does not yet reach zero separation
+- **Limits (0.27.0).** Approach mode only; it does not yet reach zero separation
   losses (0 to 0.1 an hour in testing, a little more after a runway change or when you take aircraft), and one runway at a time is used. Flow control
   and runway-mode behaviour per airport, optimised paths and a Learning mode are
   planned.
-- **Settings.** Developer mode has an "Autonomous controller (Auto)" section with every number above; "Reset to tuned defaults" restores them. `npm run tune` is an offline tuner that searches them on seeded hours (see CHANGELOG 0.26.0).
+- **Settings.** Developer mode has an "Autonomous controller (Auto)" section with every number above; "Reset to tuned defaults" restores them. `npm run tune` is an offline tuner that searches them on seeded hours (see CHANGELOG 0.27.0).
 - **Benchmark.** `npm run auto -- --map vabb --traffic normal --seeds 10`; `npm run edge` runs the edge cases (Auto off and on, runway change, take-over, busy traffic)
   (`--seed N --verbose` prints every command and loss).
 
@@ -227,6 +242,42 @@ AMDT 10-26, effective 29 Oct 2026), around Mumbai (17-22 N, 71-76 E) and
 Bengaluru (11-16 N, 75-80 E). SID and STAR charts (AD 2.24) are PDF charts and
 not transcribed yet; when a dataset has an airport's procedures, its gates
 come from the SIDs' last fixes and the STARs' first fixes instead.
+
+### US airports: FAA published procedures
+
+The 15 US airports are built from the FAA's **CIFP** (Coded Instrument Flight
+Procedures, ARINC 424-18, public domain), cycle 2612 (effective 26 Nov to
+24 Dec 2026), downloaded from aeronav.faa.gov. Each airport's records are kept
+as data in `src/data/procedures/faa/<icao>.ts` (generated, with source and
+cycle in the header) and turned into a map by `src/data/procedures/build.ts`:
+
+- **Runways:** threshold positions, true headings (magnetic bearing plus the
+  airport's variation), elevation and displaced thresholds from the runway
+  records. Runways shorter than 4,500 ft and water runways are left out. A
+  runway without a straight-in instrument approach shows no centreline (like
+  Mumbai's 32); the others are labelled with their approach type (ILS, LOC,
+  RNAV...).
+- **STARs and SIDs:** every published transition, common route and runway
+  transition, joined in published order and cut to the airspace. Every fix
+  keeps its published name, coded position and altitude/speed restrictions.
+- **Approaches:** each transition plus the final segment (IF, FAF) to the
+  missed approach point. **Holds:** the published procedure holds (missed
+  approach and course reversal holds) inside the airspace.
+- **Published vs generated:** every named point on the scope is a published
+  fix at its coded position, except two kinds of generated points that never
+  carry a made-up fix name: **exit gates**, where a SID's track leaves the
+  airspace (named after the real fix it continues to, or after the SID itself,
+  such as GLDMN5, when it ends inside), and **STAR entry points**, where an
+  arrival crosses the boundary (unnamed).
+- Arrivals appear on a STAR where it enters the airspace, already flying it;
+  departures get a SID for their runway and an exit gate on it, and the route
+  is preloaded (heading instructions still work as before).
+
+`npm run cifp -- --file FAACIFP18 --cycle-dates 2026-11-26,2026-12-24
+--retrieved 2026-12-17 KSFO` regenerates (or adds) an airport's data;
+`--list` surveys every US airport with SIDs and STARs. A new map then needs
+an airport file like `src/data/airports/ksfo.ts` (boundary, preferred runways,
+fleet and airlines) and a line in `src/data/scenarios.ts`.
 
 **Adding an airport** needs no navigation work if a dataset covers it: give
 the airport file its reference point and call `buildAirspaceNav()` (see
@@ -421,7 +472,7 @@ every command with its tick. **Load saved session or scenario** (main menu) repl
 to the saved moment (paused), reproducing the exact state. A scenario file is the same
 format with no commands; examples are in `scenarios/`. Files record the simulator version that saved them
 (`appVersion`). Saving does not work inside the hosted claude.ai
-page (downloads are blocked there); use `ATC-Sim-0.26.0.html` or `npm run dev`.
+page (downloads are blocked there); use `ATC-Sim-0.27.0.html` or `npm run dev`.
 
 ## Python and AI training
 
@@ -518,9 +569,10 @@ src/
   commands/        text parsers: "IGO12 C OPAKA C 11 T", ground "IGO12 TAXI A5 VIA A"
   data/            maps (airports/), ground layouts (ground/), lat/lon projection, traffic presets, session files
     nav/           navigation database: country datasets (india.ts) with sources, validation, airspace builder
+    procedures/    published procedures: FAA CIFP data per airport (faa/), builder (runways, SIDs, STARs, approaches, holds)
   ui/              canvas radar, strips, settings, panel, fixed-timestep loop, runway view
                    (runwayInset.ts), developer panel (devPanel.ts); ground/ for the ground mode
-tools/             headless runner, replay tool, naive demo controller, standalone build, nav-check
+tools/             headless runner, replay tool, naive demo controller, standalone build, nav-check, CIFP extractor (cifp/)
 scenarios/         example scenario files
 python/atc_sim/    Python client, Gymnasium envs, rule-based baseline
 python/examples/   evaluate, random agent, benchmark
@@ -530,7 +582,8 @@ test/              node:test suites (run with tsx)
 
 Add a map by writing an `Airport` file in `src/data/airports/` (runways from
 real threshold coordinates via `runwayPair`, fixes and gates from
-`buildAirspaceNav`) and listing it in `src/data/scenarios.ts`.
+`buildAirspaceNav`, or everything from published procedure data via
+`buildProcedureAirport`) and listing it in `src/data/scenarios.ts`.
 
 Engine rules that keep it headless and deterministic:
 
@@ -562,7 +615,7 @@ On one core in this build environment (Node 22):
 
 ## What is not here yet
 
-A trained RL controller (the interface is ready); real SID/STAR and
-navigation data, coastline maps, wind drift on aircraft; in the ground mode,
+A trained RL controller (the interface is ready); SIDs and STARs outside the
+US, coastline maps, wind drift on aircraft; in the ground mode,
 session saving, a Python interface, taxiway size limits and stop bars at Mumbai; taxiways after
 landing in the approach mode.
