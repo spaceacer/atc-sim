@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="version" content="0.27.0" />
-    <title>ATC Simulator 0.27.0</title>
+    <meta name="version" content="0.28.0" />
+    <title>ATC Simulator 0.28.0</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -42,7 +42,7 @@
         <div class="wordmark">
           <span class="wordmark-dot" aria-hidden="true"></span>
           <h1>ATC Simulator</h1>
-          <span class="wordmark-version">v<span id="menu-version">0.27.0</span></span>
+          <span class="wordmark-version">v<span id="menu-version">0.28.0</span></span>
         </div>
         <div id="menu-themes" class="theme-pick" role="radiogroup" aria-label="Theme"><span>Theme</span></div>
         <button id="menu-help" type="button" class="m-link">How to play</button>
@@ -139,7 +139,7 @@
             </figcaption>
           </figure>
         </header>
-        <div class="session-line"><span id="session-airport" class="session-airport">--</span> <span id="session-meta" class="session-meta">--</span></div>
+        <div class="session-line"><span id="session-airport" class="session-airport">--</span></div>
 
         <div class="panel-scroll">
           <section class="bay" aria-labelledby="arr-h">
@@ -151,10 +151,6 @@
             <ol id="departures" class="strips"></ol>
           </section>
 
-          <details class="msgs" open>
-            <summary>Messages</summary>
-            <ol id="log" class="log" aria-live="polite"></ol>
-          </details>
           <details class="help">
             <summary>Commands</summary>
             <table>
@@ -179,8 +175,13 @@
               than 5 kt of tailwind and a runway closes. Session seed <span id="seed"></span>.
             </p>
           </details>
-          <p class="version">ATC Simulator <span id="version">0.27.0</span></p>
+          <p class="version">ATC Simulator <span id="version">0.28.0</span></p>
         </div>
+
+        <section class="msgs" aria-label="Messages">
+          <h2>Messages</h2>
+          <ol id="log" class="log" aria-live="polite"></ol>
+        </section>
 
         <footer class="speed-bar" id="speed-bar"></footer>
       </aside>
@@ -230,7 +231,7 @@
             </figcaption>
           </figure>
         </header>
-        <div class="session-line"><span id="g-session-airport" class="session-airport">--</span> <span id="g-session-meta" class="session-meta">--</span></div>
+        <div class="session-line"><span id="g-session-airport" class="session-airport">--</span></div>
 
         <div class="panel-scroll">
           <section class="bay" aria-labelledby="g-dep-h">
@@ -242,10 +243,6 @@
             <ol id="g-arrivals" class="strips"></ol>
           </section>
 
-          <details class="msgs" open>
-            <summary>Messages</summary>
-            <ol id="g-log" class="log" aria-live="polite"></ol>
-          </details>
           <details class="help">
             <summary>Ground commands</summary>
             <table>
@@ -263,8 +260,13 @@
               cargo stands are south of the runway, so cargo traffic has to cross it.
             </p>
           </details>
-          <p class="version">ATC Simulator <span class="version-number">0.27.0</span></p>
+          <p class="version">ATC Simulator <span class="version-number">0.28.0</span></p>
         </div>
+
+        <section class="msgs" aria-label="Messages">
+          <h2>Messages</h2>
+          <ol id="g-log" class="log" aria-live="polite"></ol>
+        </section>
 
         <footer class="speed-bar" id="g-speed-bar"></footer>
       </aside>

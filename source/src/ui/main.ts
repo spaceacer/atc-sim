@@ -811,18 +811,19 @@ function enterSession(choice: MenuStart, file?: SessionFile): void {
 function updateSessionLine(): void {
   const d = matchPreset({ traffic: findTraffic(trafficId).id as MenuStart['traffic'], settings });
   const diff = d === 'custom' ? 'Custom' : (PRESETS.find((p) => p.id === d)?.label ?? '');
-  $('session-meta').textContent = `Approach · ${diff} · ${findTraffic(trafficId).label} traffic`;
+  $('session-airport').title = `Approach radar, ${diff}, ${findTraffic(trafficId).label.toLowerCase()} traffic`;
 }
 
 function sessionLabel(choice: MenuStart): void {
   const d = matchPreset({ traffic: choice.traffic, settings: choice.settings });
   const diff = d === 'custom' ? 'Custom' : (PRESETS.find((p) => p.id === d)?.label ?? '');
   const level = findTraffic(choice.traffic).label;
-  const meta = `${choice.mode === 'ground' ? 'Ground' : 'Approach'} · ${diff} · ${level} traffic`;
+  // Only the airport stays on screen; position, difficulty and traffic are in its tooltip.
+  const meta = `${choice.mode === 'ground' ? 'Ground' : 'Approach radar'}, ${diff}, ${level.toLowerCase()} traffic`;
   const name = choice.map.label;
   for (const p of ['', 'g-']) {
     $(`${p}session-airport`).textContent = name;
-    $(`${p}session-meta`).textContent = meta;
+    $(`${p}session-airport`).title = meta;
   }
 }
 
@@ -1090,7 +1091,7 @@ const menu = new Menu({
     const level = TRAFFIC_LEVELS.find((t) => JSON.stringify(t.profile) === JSON.stringify(parsed.file.traffic));
     enterSession({ map: findMap(parsed.file.map), mode: 'approach', traffic: (level?.id ?? 'normal') as MenuStart['traffic'], settings }, parsed.file);
     if (!level) {
-      $('session-meta').textContent = 'Approach · Loaded from file';
+      $('session-airport').title = 'Approach radar, loaded from file';
     }
     return null;
   },

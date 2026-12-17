@@ -9,6 +9,25 @@ While the major version is 0, a minor release may also change behaviour that
 saved sessions or trained agents rely on; such changes are listed under
 **Changed**.
 
+## 0.28.0 - 2026-12-17
+
+### Changed
+- **Menu bar on top.** Menu, Save, Settings, Path, Auto (and Dev) sit in a bar along the
+  top of the game, with the score and Restart at its right end, instead of a rail on the
+  left. The scope gets the full width and height left, so the map is larger.
+- **Messages in a fixed box** at the bottom of the panel, about five messages tall, newest
+  on top; older ones scroll. The strips above it scroll on their own, and the command line
+  under the scope is always in view.
+- **Cleaner scope.** Published procedure tracks are no longer drawn (the selected
+  aircraft still shows its route and restrictions; the "Published procedures" setting is
+  gone). Fix names are smaller and never overlap another name, a fix, a runway or a runway
+  number: a name with no free spot is left out. Runways and their numbers are drawn on
+  top of everything else; numbers of parallel runways stand in a column in runway order.
+  The extended centrelines are fainter and drawn under everything else.
+- **Less text.** The menu's airport header shows only the runways and elevation (as chips);
+  the session line shows only the airport, with position, difficulty and traffic in its
+  tooltip. No more text joined by dots.
+
 ## 0.27.0 - 2026-12-17
 
 ### Added

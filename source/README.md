@@ -6,7 +6,7 @@ Two modes: **Approach radar** (vector, sequence and clear arrivals and
 departures) and **Ground** (push back, taxi and hold aircraft at Mumbai or on a practice
 airport while the tower and the airborne traffic run automatically).
 
-**Version 0.27.0.** The project follows Semantic Versioning (`MAJOR.MINOR.PATCH`);
+**Version 0.28.0.** The project follows Semantic Versioning (`MAJOR.MINOR.PATCH`);
 what changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 In the approach mode, arrivals enter from the edge of a rectangular airspace
@@ -31,23 +31,25 @@ data (see Navigation data).
 ## Play
 
 **No install:** play at <https://spaceacer.github.io/atc-sim/>, or double-click
-`ATC-Sim-0.27.0.html` (everything is inside that one file).
+`ATC-Sim-0.28.0.html` (everything is inside that one file).
 
 The game opens on the **main menu**: pick the airport, the position
 (**Approach radar** or **Ground**, where the airport offers it) and the
 difficulty, then **Start session**. Airport, position and difficulty are fixed
 for the session.
 
-In a session, the icon rail on the left holds **Menu** (or the browser's Back
+In a session, the menu bar along the top holds **Menu** (or the browser's Back
 button: pauses and offers to save before returning to the menu), **Save**,
 **Settings**, **Path** (approach radar: shows
 the whole route the selected aircraft has flown, coloured by altitude, like
 Flightradar24), the **score** (hover or focus it for
 the breakdown; it flashes green when points are won and red after a penalty) and,
-at the bottom, **Restart** (same choices, new traffic; it asks first, and can
+at the right end, **Restart** (same choices, new traffic; it asks first, and can
 save the session before restarting). The panel on
-the right shows the clock and wind, then the arrival and departure strips,
-messages and the command help; the **speed bar** (Pause/Play, a 1× to 8×
+the right shows the clock and wind, the airport (hover it for the position,
+difficulty and traffic), the arrival and departure strips and the command help,
+then a fixed message box (about five messages, newest on top, scroll for older
+ones); the **speed bar** (Pause/Play, a 1× to 8×
 slider, a separate 16× button) sits at its foot.
 
 The **runway view** in a corner of the scope (bottom right by default) is a
@@ -191,7 +193,7 @@ not be completed, is counted but costs nothing), departure leaving wrongly
 
 ## Autonomous mode
 
-The **Auto** button (left rail, Approach radar) lets a computer controller handle
+The **Auto** button (menu bar, Approach radar) lets a computer controller handle
 arrivals and departures while you watch. It plays by the same rules as you: it sends
 ordinary commands, obeys every aircraft limit, and its commands are saved with the
 session. Messages list each command with the reason, prefixed `AUTO`.
@@ -208,11 +210,11 @@ session. Messages list each command with the reason, prefixed `AUTO`.
 - **Taking over.** Send any command to an aircraft and it is yours; the controller
   keeps clear of it. `AUTO <callsign>` hands it back. Turning Auto off returns full
   control. The score box is labelled "autonomous play" while Auto is on.
-- **Limits (0.27.0).** Approach mode only; it does not yet reach zero separation
+- **Limits (0.28.0).** Approach mode only; it does not yet reach zero separation
   losses (0 to 0.1 an hour in testing, a little more after a runway change or when you take aircraft), and one runway at a time is used. Flow control
   and runway-mode behaviour per airport, optimised paths and a Learning mode are
   planned.
-- **Settings.** Developer mode has an "Autonomous controller (Auto)" section with every number above; "Reset to tuned defaults" restores them. `npm run tune` is an offline tuner that searches them on seeded hours (see CHANGELOG 0.27.0).
+- **Settings.** Developer mode has an "Autonomous controller (Auto)" section with every number above; "Reset to tuned defaults" restores them. `npm run tune` is an offline tuner that searches them on seeded hours (see CHANGELOG 0.28.0).
 - **Benchmark.** `npm run auto -- --map vabb --traffic normal --seeds 10`; `npm run edge` runs the edge cases (Auto off and on, runway change, take-over, busy traffic)
   (`--seed N --verbose` prints every command and loss).
 
@@ -332,7 +334,7 @@ choices are remembered in the browser when it allows storage.
 
 ## Developer mode
 
-Turn it on in Settings > Assistance, then press **Dev** on the left rail of the
+Turn it on in Settings > Assistance, then press **Dev** in the menu bar of the
 approach radar. The panel floats over the scope (drag its title) and the game
 keeps running. It changes, at once:
 
@@ -472,7 +474,7 @@ every command with its tick. **Load saved session or scenario** (main menu) repl
 to the saved moment (paused), reproducing the exact state. A scenario file is the same
 format with no commands; examples are in `scenarios/`. Files record the simulator version that saved them
 (`appVersion`). Saving does not work inside the hosted claude.ai
-page (downloads are blocked there); use `ATC-Sim-0.27.0.html` or `npm run dev`.
+page (downloads are blocked there); use `ATC-Sim-0.28.0.html` or `npm run dev`.
 
 ## Python and AI training
 
