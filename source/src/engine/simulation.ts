@@ -47,6 +47,7 @@ import {
 } from './airspace/airport.js';
 import { updateDirectGuidance } from './airspace/navigation.js';
 import { startHold, updateHoldGuidance } from './airspace/holding.js';
+import { findProcedure, findPublishedHold, joinProcedure, updateViaGuidance } from './airspace/procedures.js';
 import { predictConflicts } from './rules/prediction.js';
 import { checkSeparation, type SeparationMinima } from './rules/separation.js';
 import {
@@ -61,7 +62,8 @@ import { initialWind, updateWind, WIND_UPDATE_SEC } from './weather.js';
 import { createRng, type RngState } from './rng.js';
 import { distance, normHeading } from './geometry.js';
 
-/** Seconds of simulated time per tick. */
+/** Departures' climb speed, kt (as the spawner gives them). */
+const DEPARTURE_SPEED_KT = 250;
 /** Seconds to line up from the holding point (taxi onto the runway and align). */
 export const LINE_UP_SEC = 10;
 export function lineUpSec(_ac: Aircraft): number {
@@ -222,6 +224,7 @@ export class Simulation {
       }
       updateDirectGuidance(ac, airport);
       updateHoldGuidance(ac, DT);
+      if (ac.via) updateViaGuidance(ac, airport, perf.maxAltitude, Math.min(DEPARTURE_SPEED_KT, perf.maxSpeed));
       integrate(ac, perf, DT);
     }
 
@@ -294,7 +297,7 @@ export class Simulation {
     const arrivalsHeldBack = cap > 0 && s.aircraft.reduce((n, a) => n + (a.isArrival && a.status === 'airborne' ? 1 : 0), 0) >= cap;
     const arrival = this.tune.arrivalsPaused || arrivalsHeldBack
       ? null
-      : trySpawnArrival(this.spawner, this.rng, this.spawnProfile(traffic.arrivals), airport, s.aircraft, tick, DT, this.nextId, traffic.mix);
+      : trySpawnArrival(this.spawner, this.rng, this.spawnProfile(traffic.arrivals), airport, s.aircraft, tick, DT, this.nextId, traffic.mix, s.runwaysInUse);
     if (arrival) {
       this.nextId++;
       s.aircraft.push(arrival.aircraft);
@@ -674,10 +677,33 @@ export class Simulation {
     const old = ac.runway ? findRunway(airport, ac.runway) : undefined;
     if (!old || ac.targetHeading === old.heading) ac.targetHeading = runway.heading;
     const h = (runway.heading * Math.PI) / 180;
+    if (ac.procedure && ac.runway !== runway.id) this.refitSid(ac, runway.id);
     ac.runway = runway.id;
     ac.x = runway.thresholdX + Math.sin(h) * offsetNm;
     ac.y = runway.thresholdY + Math.cos(h) * offsetNm;
     ac.heading = runway.heading;
+  }
+
+  /**
+   * A departure moved to another runway keeps its SID if it is published for
+   * that runway too (the variant with the same exit), else the route is dropped.
+   */
+  private refitSid(ac: Aircraft, runwayId: string): void {
+    const { airport } = this.scenario;
+    const cur = findProcedure(airport, ac.procedure);
+    if (!cur || cur.kind !== 'SID' || ac.status === 'airborne') return;
+    const same = (airport.procedures ?? []).filter((p) => p.kind === 'SID' && p.name === cur.name && p.runways.includes(runwayId));
+    const next = same.find((p) => p.exitGate === cur.exitGate && p.transition === cur.transition) ?? same.find((p) => p.exitGate === cur.exitGate);
+    if (next) {
+      ac.procedure = next.id;
+      ac.route = next.legs.map((l) => l.fix);
+      ac.lateralMode = ac.route.length > 0 ? 'direct' : 'heading';
+    } else {
+      ac.procedure = null;
+      ac.via = null;
+      ac.route = [];
+      ac.lateralMode = 'heading';
+    }
   }
 
   /** Runway length from threshold to the far end, m. */
@@ -925,6 +951,7 @@ export class Simulation {
           return { ok: false, message: `${ac.callsign}: invalid heading ${h}` };
         }
         const cancelled = this.cancelApproach(ac);
+        const left = this.leaveProcedure(ac);
         ac.lateralMode = 'heading';
         ac.route = [];
         ac.hold = null;
@@ -933,7 +960,7 @@ export class Simulation {
         const turn = cmd.turn === 'L' ? 'left ' : cmd.turn === 'R' ? 'right ' : '';
         return {
           ok: true,
-          message: `${ac.callsign} turn ${turn}heading ${fmt3(ac.targetHeading)}${after}${cancelled ? ', approach cancelled' : ''}`,
+          message: `${ac.callsign} turn ${turn}heading ${fmt3(ac.targetHeading)}${after}${cancelled ? ', approach cancelled' : ''}${left}`,
         };
       }
       case 'altitude': {
@@ -943,6 +970,7 @@ export class Simulation {
           return { ok: false, message: `${ac.callsign}: altitude must be ${minAlt.toLocaleString('en-US')} to ${perf.maxAltitude.toLocaleString('en-US')} ft` };
         }
         const cancelled = ac.lateralMode === 'localizer' ? this.cancelApproach(ac) : false;
+        if (ac.via) ac.via = ac.via.speed ? { altitude: false, speed: true } : null;
         ac.targetAltitude = alt;
         ac.expedite = cmd.expedite === true && alt !== ac.altitude;
         const verb = onGround ? 'climb' : alt > ac.altitude ? 'climb' : alt < ac.altitude ? 'descend' : 'maintain';
@@ -958,6 +986,7 @@ export class Simulation {
           return { ok: false, message: `${ac.callsign}: speed must be ${min} to ${perf.maxSpeed} kt (${ac.type})` };
         }
         ac.targetSpeed = spd;
+        if (ac.via) ac.via = ac.via.altitude ? { altitude: true, speed: false } : null;
         return { ok: true, message: `${ac.callsign} speed ${spd} kt${after}` };
       }
       case 'direct': {
@@ -965,14 +994,55 @@ export class Simulation {
         const unknown = cmd.fixes.filter((f) => !findFix(airport, f));
         if (unknown.length > 0) return { ok: false, message: `${ac.callsign}: unknown fix ${unknown.join(', ')}` };
         const cancelled = this.cancelApproach(ac);
+        const fixes = cmd.fixes.map((f) => f.toUpperCase());
+        // Direct to a fix of the procedure being flown: the procedure goes on after it ("direct EPICK, resume the arrival").
+        const proc = findProcedure(airport, ac.procedure);
+        const lastIdx = proc ? proc.legs.findIndex((l) => l.fix === fixes[fixes.length - 1]) : -1;
+        let left = '';
+        let resumed = '';
+        if (proc && lastIdx >= 0) {
+          fixes.push(...proc.legs.slice(lastIdx + 1).map((l) => l.fix));
+          resumed = lastIdx + 1 < proc.legs.length ? `, then ${proc.name}` : '';
+        } else {
+          left = this.leaveProcedure(ac);
+        }
         ac.lateralMode = 'direct';
         ac.hold = null;
-        ac.route = cmd.fixes.map((f) => f.toUpperCase());
+        ac.route = fixes;
         ac.turnDirection = null;
         return {
           ok: true,
-          message: `${ac.callsign} direct ${ac.route.join(' ')}${after}${cancelled ? ', approach cancelled' : ''}`,
+          message: `${ac.callsign} direct ${cmd.fixes.map((f) => f.toUpperCase()).join(' ')}${resumed}${after}${cancelled ? ', approach cancelled' : ''}${left}`,
         };
+      }
+      case 'procedure': {
+        const j = joinProcedure(ac, airport, cmd.name, this.state.runwaysInUse, cmd.transition);
+        if (!j.ok) return { ok: false, message: `${ac.callsign} unable: ${j.reason}` };
+        if (j.route.length === 0) {
+          // A vector SID: nothing to fly but runway heading and vectors.
+          if (ac.status === 'airborne') return { ok: false, message: `${ac.callsign} unable: ${j.procedure.name} has no fix to fly to` };
+        }
+        const cancelled = this.cancelApproach(ac);
+        ac.procedure = j.procedure.id;
+        ac.route = j.route;
+        ac.hold = null;
+        ac.turnDirection = null;
+        ac.routeEndHeading = j.procedure.endHeading ?? null;
+        if (ac.via) ac.via = null;
+        if (j.route.length > 0) ac.lateralMode = 'direct';
+        if (j.procedure.kind === 'SID' && j.procedure.exitGate && !ac.isArrival) ac.exitFix = j.procedure.exitGate;
+        const what = j.procedure.kind === 'APPROACH' ? `${j.procedure.label ?? j.procedure.name} transition` : j.procedure.kind === 'SID' ? 'departure' : 'arrival';
+        const from = j.route.length > 0 && ac.status === 'airborne' ? ` from ${j.route[0]}` : '';
+        return { ok: true, message: `${ac.callsign} ${j.procedure.name} ${what}${from}${after}${cancelled ? ', approach cancelled' : ''}` };
+      }
+      case 'via': {
+        const proc = findProcedure(airport, ac.procedure);
+        if (!proc || ac.route.length === 0) return { ok: false, message: `${ac.callsign} is not flying a published procedure` };
+        if (!proc.legs.some((l) => l.alt || l.speed) && !(ac.isArrival && ac.runway)) {
+          return { ok: false, message: `${ac.callsign}: ${proc.name} has no altitude or speed restrictions` };
+        }
+        ac.via = { altitude: true, speed: true };
+        return { ok: true, message: `${ac.callsign} ${ac.isArrival ? 'descend' : 'climb'} via the ${proc.name} ${proc.kind === 'SID' ? 'departure' : proc.kind === 'STAR' ? 'arrival' : 'approach'}${after}` };
       }
       case 'land':
       case 'intercept': {
@@ -993,35 +1063,39 @@ export class Simulation {
           const rw = findRunway(airport, want);
           return { ok: true, message: `${ac.callsign} runway ${want}, cleared to land${rw ? this.runwayTrafficInfo(rw, ac) : ''}` };
         }
-        const check = checkLandingClearance(ac, airport, cmd.runway, this.state.wind, this.state.runwaysInUse);
+        // Flying published approach fixes for this runway (C I28L, or a STAR into them): cleared via them.
+        const viaFixes = ac.lateralMode === 'direct' && ac.route.length > 0 && this.routeOnApproach(ac, want);
+        const check = checkLandingClearance(ac, airport, cmd.runway, this.state.wind, this.state.runwaysInUse, viaFixes);
         if (!check.ok) {
           return { ok: false, message: `${ac.callsign} unable ${cmd.type === 'land' ? 'to land' : 'to intercept'}: ${check.reason}` };
         }
         ac.lateralMode = 'approach';
-        ac.route = [];
+        if (!viaFixes) ac.route = [];
         ac.hold = null;
         ac.runway = check.runway.id;
         ac.landingCleared = landing;
         ac.lastCrossTrack = null;
         // Traffic on the runway (or one crossing it) goes with a landing clearance.
         const info = landing ? this.runwayTrafficInfo(check.runway, ac) : '';
+        const via = viaFixes ? ` via ${ac.route[0]}` : '';
+        const label = check.runway.approachLabel ?? 'ILS';
         if (check.runway.ils === false) {
           // No ILS: a visual approach; the pilot lines up with the runway himself.
           return {
             ok: true,
             message: landing
-              ? `${ac.callsign} cleared visual approach and to land runway ${check.runway.id}${info}`
-              : `${ac.callsign} cleared visual approach runway ${check.runway.id}`,
+              ? `${ac.callsign} cleared visual approach${via} and to land runway ${check.runway.id}${info}`
+              : `${ac.callsign} cleared visual approach${via} runway ${check.runway.id}`,
           };
         }
         return {
           ok: true,
           message:
             cmd.type === 'land'
-              ? `${ac.callsign} cleared to land runway ${check.runway.id}${info}`
+              ? `${ac.callsign} cleared${viaFixes ? ` ${label} approach${via} and` : ''} to land runway ${check.runway.id}${info}`
               : landing
-                ? `${ac.callsign} cleared to intercept and land runway ${check.runway.id}${info}`
-                : `${ac.callsign} cleared to intercept, ILS runway ${check.runway.id}`,
+                ? `${ac.callsign} cleared to intercept${via} and land runway ${check.runway.id}${info}`
+                : `${ac.callsign} cleared to intercept${via}, ${label} runway ${check.runway.id}`,
         };
       }
       case 'hold': {
@@ -1035,6 +1109,18 @@ export class Simulation {
           fixName = fix.name;
         }
         const cancelled = this.cancelApproach(ac);
+        this.leaveProcedure(ac);
+        // A published hold at the fix is flown as published unless a turn direction is given.
+        const published = fixName && !cmd.turn ? findPublishedHold(airport, fixName) : undefined;
+        if (published) {
+          const legSec = published.legSec ?? (published.legNm ? Math.round((published.legNm / Math.max(120, ac.targetSpeed)) * 3600) : undefined);
+          const hold = startHold(ac, point, fixName, published.turn, published.inbound, legSec);
+          const leg = published.legSec ? `${published.legSec / 60}-minute legs` : published.legNm ? `${published.legNm} nm legs` : '';
+          return {
+            ok: true,
+            message: `${ac.callsign} hold at ${fixName} as published, inbound ${fmt3(hold.inbound)}, ${published.turn === 'L' ? 'left' : 'right'} turns${leg ? `, ${leg}` : ''}${cancelled ? ', approach cancelled' : ''}`,
+          };
+        }
         const turn = cmd.turn ?? 'R';
         const hold = startHold(ac, point, fixName, turn);
         const where = fixName ? `at ${fixName}` : 'present position';
@@ -1415,6 +1501,25 @@ export class Simulation {
         ? `${ac.callsign} line-up cancelled, vacate runway ${runway} via ${exit}, taxi back to the holding point`
         : `${ac.callsign} line-up cancelled, vacate runway ${runway}`,
     };
+  }
+
+  /** Off the published procedure (vectored, or sent elsewhere): stop following it. Returns text for the reply. */
+  private leaveProcedure(ac: Aircraft): string {
+    if (!ac.procedure) return '';
+    const proc = findProcedure(this.scenario.airport, ac.procedure);
+    const via = ac.via ? true : false;
+    ac.procedure = null;
+    ac.via = null;
+    ac.routeEndHeading = null;
+    if (!proc || ac.status !== 'airborne') return '';
+    return via ? `, ${proc.name} and its restrictions cancelled` : '';
+  }
+
+  /** Does the route lead to a published approach fix of this runway? */
+  private routeOnApproach(ac: Aircraft, runwayId: string): boolean {
+    const procs = (this.scenario.airport.procedures ?? []).filter((p) => p.kind === 'APPROACH' && p.runways.includes(runwayId));
+    const last = ac.route[ac.route.length - 1];
+    return procs.some((p) => p.legs.some((l) => l.fix === last));
   }
 
   /** Leave approach mode; level off where the aircraft is. Returns true if an approach was cancelled. */

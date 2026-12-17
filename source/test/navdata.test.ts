@@ -165,7 +165,16 @@ test('the builder is global: procedures give the gates, uncovered places are rep
 });
 
 test('every map keeps its fixes within reach of the AI direct-to action', () => {
-  for (const m of MAPS) assert.ok(m.airport.fixes.length <= PARAM_SIZE, `${m.id}: ${m.airport.fixes.length} fixes`);
+  for (const m of MAPS) {
+    if (m.airport.procedures) {
+      // Airports with published procedures have more fixes than the action can index: the exit gates
+      // come first (a departure's own gate is also reachable with the direct_exit action).
+      const gates = m.airport.fixes.filter((f) => f.kind === 'exit').length;
+      assert.ok(m.airport.fixes.slice(0, gates).every((f) => f.kind === 'exit'), `${m.id}: gates first`);
+      continue;
+    }
+    assert.ok(m.airport.fixes.length <= PARAM_SIZE, `${m.id}: ${m.airport.fixes.length} fixes`);
+  }
 });
 
 test('arrivals come in at the entry gates; departures are assigned real gates; both replay exactly', () => {

@@ -4,6 +4,7 @@
 export * from './types.js';
 export { Simulation, replay, DT, EXIT_FIX_TOLERANCE_NM, V1_MARGIN_KT, VACATE_SEC, ROLLING_START_SAVING_SEC, lineUpSec } from './simulation.js';
 export { HOLD_LEG_SEC } from './airspace/holding.js';
+export { describeAltitude, findProcedure, findPublishedHold, hasProcedure, legFor } from './airspace/procedures.js';
 export { LOOKAHEAD_SEC } from './rules/prediction.js';
 export { stateHash } from './hash.js';
 export { PERFORMANCE, TYPE_DATA, derive, performanceOf, takeoffRunNeeded, typeData, type Performance, type TypeData } from './aircraft/performance.js';

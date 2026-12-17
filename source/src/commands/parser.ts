@@ -7,6 +7,8 @@
 //   C nnn [L|R]    heading nnn (3 digits), optional forced turn direction
 //   C n | C nn [X|EX]   cleared to n x 1,000 ft, optional expedite
 //   C FIX [FIX..]  direct to a fix, then on to the next (a simple route)
+//   C PROC         fly a published procedure (STAR, SID or approach, e.g. C SERFR4, C I28L) from its next fix
+//   DV | CV        descend (arrival) or climb (departure) via the procedure: follow its published restrictions
 //   S nnn          speed nnn kt
 //   I rr           cleared to intercept: join the localizer and follow the glidepath, not yet cleared to land
 //   L rr           cleared to land runway rr (also covers the approach if I was not given)
@@ -29,6 +31,8 @@ const RUNWAY_RE = /^\d{2}[LRC]?$/;
 /** A fix: a five-letter waypoint, a 2-3 letter navaid ident (VOR "BBB", NDB "SO"), or a reference point name. */
 const FIX_RE = /^[A-Z]{2,5}$/;
 const INTERSECTION_RE = /^[A-Z]{1,2}\d{1,2}[A-Z]?$/;
+/** A published procedure: SID/STAR "SERFR4", "BSR3"; approach "I28L", "R19RY". */
+const PROCEDURE_RE = /^(?:[A-Z]{2,5}\d[A-Z]?|[A-Z]\d{2}[LRC]?[W-Z]?)$/;
 
 export function isCallsign(token: string): boolean {
   return CALLSIGN_RE.test(token.toUpperCase());
@@ -76,9 +80,13 @@ export function parseCommand(input: string): ParseResult {
         const fixes = [arg];
         while (tokens[i] !== undefined && FIX_RE.test(tokens[i])) fixes.push(tokens[i++]);
         commands.push({ type: 'direct', callsign, fixes });
+      } else if (PROCEDURE_RE.test(arg)) {
+        commands.push({ type: 'procedure', callsign, name: arg });
       } else {
-        return { ok: false, error: `cannot read "C ${arg}": use 3 digits for heading, 1-2 for thousands of feet, or a fix name` };
+        return { ok: false, error: `cannot read "C ${arg}": use 3 digits for heading, 1-2 for thousands of feet, a fix or a procedure name` };
       }
+    } else if (op === 'DV' || op === 'CV') {
+      commands.push({ type: 'via', callsign });
     } else if (op === 'S') {
       if (arg === undefined || !/^\d{2,3}$/.test(arg)) return { ok: false, error: 'S needs a speed in knots, e.g. S 210' };
       i++;
@@ -133,7 +141,7 @@ export function parseCommand(input: string): ParseResult {
       if (op === 'TI') (cmd as { immediate?: boolean }).immediate = true;
       commands.push(cmd);
     } else {
-      return { ok: false, error: `unknown instruction "${op}" (use C, S, I, L, W, T, TI, H or A)` };
+      return { ok: false, error: `unknown instruction "${op}" (use C, S, I, L, W, T, TI, H, DV, CV or A)` };
     }
   }
   return { ok: true, callsign, commands };

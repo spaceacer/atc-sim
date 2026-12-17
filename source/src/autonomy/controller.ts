@@ -191,6 +191,15 @@ export const DEFAULT_PARAMS: AutoParams = {
   maxShifts: 1,
 };
 
+/**
+ * Base of the arrival altitudes: the field's elevation in whole thousands of feet, rounded
+ * down so the final approach altitude (base + 3,000 ft) is never above the 3,000 ft above the
+ * field a landing clearance allows (a 6,547 ft field gives 6,000, not 7,000).
+ */
+function stackBase(airport: Airport): number {
+  return Math.min(altitudeBase(airport), Math.floor(airport.elevation / 1000) * 1000);
+}
+
 export class AutonomousController {
   /** Aircraft the player took over: left alone, treated as fixed traffic. */
   readonly manual = new Set<number>();
@@ -338,7 +347,7 @@ export class AutonomousController {
   // Arrivals
 
   private arrivals(state: SimState, airport: Airport, rwy: RunwayEnd, out: Planned[]): void {
-    const base = altitudeBase(airport);
+    const base = stackBase(airport);
     const all = state.aircraft.filter((a) => a.isArrival && a.status === 'airborne' && !this.manual.has(a.id));
 
     // On final: farthest-first for the spacing rule.
@@ -587,7 +596,7 @@ export class AutonomousController {
   }
 
   private departures(state: SimState, airport: Airport, rwy: RunwayEnd, out: Planned[]): void {
-    const base = altitudeBase(airport);
+    const base = stackBase(airport);
     void base;
     const deps = state.aircraft.filter((a) => !a.isArrival && !this.manual.has(a.id));
     this.status.departuresWaiting = deps.filter((a) => a.status === 'waiting').length;

@@ -231,7 +231,15 @@ export class Menu {
 
   private buildAirports(): void {
     const list = el('menu-airports');
+    let region: string | undefined;
     for (const m of MAPS) {
+      if (m.region && m.region !== region) {
+        region = m.region;
+        const h = document.createElement('div');
+        h.className = 'airport-region';
+        h.textContent = region;
+        list.append(h);
+      }
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'airport';

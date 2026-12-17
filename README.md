@@ -6,7 +6,7 @@ A browser-based air traffic control game. Vector arrivals onto the runway, seque
 
 No install, no account. It runs entirely in your browser, and works on desktop (a keyboard is recommended).
 
-**Version 0.26.0**
+**Version 0.27.0**
 
 ## Getting started
 
@@ -19,7 +19,8 @@ The game opens on a main menu. Pick an airport, your position (approach radar or
 - Departures wait at their runway until you line them up and clear them for takeoff, then must leave through the right exit gate, high enough.
 - Real navigation data at Mumbai and Bengaluru: VORs and waypoints from the AIP India, and arrivals and departures coming and going on the tracks of real en-route fixes.
 - Wind shifts slowly and decides which runways are in use.
-- Maps: **Mumbai (VABB)** with its crossing runways 09/27 and 14/32, **Bengaluru (VOBL)** with its parallel runways 09L/27R and 09R/27L, and a single-runway practice field.
+- Maps: **Mumbai (VABB)** with its crossing runways 09/27 and 14/32, **Bengaluru (VOBL)** with its parallel runways 09L/27R and 09R/27L, a single-runway practice field, and **15 US airports with their published procedures**: Atlanta, Denver, New York JFK and LaGuardia, San Francisco, Los Angeles, Boston, Seattle, Las Vegas, Washington National, Honolulu, San Diego, Vail/Eagle County, San Juan and Anchorage.
+- At the US airports, arrivals fly real STARs and departures real SIDs, with their published waypoints, altitude and speed restrictions and holds (FAA coded procedure data). Clear them onto a procedure with `C SERFR4`, `C I28L`, then `DV` (descend via) or `CV` (climb via).
 - A **runway view** in the corner of the radar zooms in on the runways: departures lined up, landings rolling out and turning off at high-speed or right-angle exits. It has its own opacity slider.
 - Change the **wind** any time from Settings, and turn on **developer mode** to change rules, timings, scoring, aircraft performance and traffic, or add and move aircraft.
 
@@ -66,6 +67,7 @@ Ground mode uses `PUSH E`, `TAXI A5`, `HOLD`, `CONT` and `CROSS`.
 ## Good to know
 
 - Runway geometry at Mumbai is real. Fixes, intersections and procedures are simplified placeholders, so this is a game, **not** a training tool for real-world navigation or procedures.
+- At the US airports the runways, fixes and procedures come from the FAA's published data (one 28-day cycle, so they go out of date), but they are flown in a simplified way (no arcs, no terrain, no ground layout). Still a game, not a training tool.
 - Aircraft performance figures come from public sources, with estimates where none were available.
 
 ## Feedback

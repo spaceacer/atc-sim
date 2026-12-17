@@ -32,7 +32,7 @@ test('bundled scenario files are valid', () => {
 });
 
 test('bad files get a clear error', () => {
-  const r = parseSession('{"format":"atc-sim-session","version":1,"map":"kjfk","seed":1}');
+  const r = parseSession('{"format":"atc-sim-session","version":1,"map":"zzzz","seed":1}');
   assert.ok(!r.ok && /unknown map/.test(r.error));
   assert.ok(!parseSession('hello').ok);
 });

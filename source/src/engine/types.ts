@@ -44,6 +44,8 @@ export interface HoldState {
   turn: 'L' | 'R';
   phase: HoldPhase;
   timer: number; // ticks left on the outbound leg
+  /** Published outbound leg time, seconds (default 60). */
+  legSec?: number;
 }
 
 /** rollout = landed and decelerating on the runway (still occupying it); landed = stopped, removed. */
@@ -97,6 +99,13 @@ export interface Aircraft {
   /** Vacating the runway by taxiing to this exit (a cancelled line-up or a stopped rejected takeoff). */
   vacate?: { name: string; alongNm: number };
 
+  /** Published procedure being flown (AirportProcedure.id): STAR, SID or approach transition. */
+  procedure?: string | null;
+  /** Following the procedure's published altitude ("descend/climb via") and speed restrictions. */
+  via?: { altitude: boolean; speed: boolean } | null;
+  /** Heading to fly after the last fix of the route (a published heading leg), degrees true. */
+  routeEndHeading?: number | null;
+
   // Departures
   exitFix: string | null;
   exitAltitude: number; // ft, minimum altitude when leaving through exitFix
@@ -123,6 +132,13 @@ export interface RunwayEnd {
   intersections?: RunwayIntersection[];
   /** Taxiways a landing aircraft can turn off at, by distance from this threshold. None: it stops on the runway and disappears. */
   exits?: RunwayExit[];
+  /**
+   * Landing threshold displaced this far from the runway end (thresholdX/Y), m: the glidepath
+   * and touchdown are measured from it, takeoffs still start at the runway end. Default 0.
+   */
+  displacedM?: number;
+  /** Name of the straight-in instrument approach for messages, e.g. "ILS", "RNAV (GPS)" (default "ILS"). */
+  approachLabel?: string;
 }
 
 export interface RunwayExit {
@@ -158,6 +174,74 @@ export interface Fix {
   toward?: { name: string; distNm: number; bearing: number };
   /** A real point at the same place as another fix (e.g. a waypoint on a VOR): accepted in commands, not drawn twice. */
   sameAs?: string;
+}
+
+/** A published altitude restriction at a fix (ft MSL). 'between': at or below ft, at or above ft2. */
+export interface AltitudeRestriction {
+  kind: 'at' | 'atOrAbove' | 'atOrBelow' | 'between';
+  ft: number;
+  ft2?: number;
+}
+
+/** A published speed restriction at a fix, kt. */
+export interface SpeedRestriction {
+  kind: 'at' | 'atOrBelow' | 'atOrAbove';
+  kt: number;
+}
+
+/** One fix of a procedure as the simulator flies it. */
+export interface ProcedureLeg {
+  /** A fix in Airport.fixes (a real fix inside the airspace, or a SID's exit gate as the last leg). */
+  fix: string;
+  alt?: AltitudeRestriction;
+  speed?: SpeedRestriction;
+  /** Role of the fix in an approach (initial, intermediate, final approach fix, ...). */
+  role?: 'IAF' | 'IF' | 'FAF' | 'FACF' | 'MAP' | 'HOLD';
+}
+
+/**
+ * A published procedure as the simulator uses it: one full path (en-route
+ * transition + common route + runway transition), cut to the airspace.
+ * Built from the published data by src/data/procedures/build.ts.
+ */
+export interface AirportProcedure {
+  /** Unique within the airport, e.g. "SERFR4.RW28B" or "TRUKN2.RW28B.ORRCA". */
+  id: string;
+  kind: 'SID' | 'STAR' | 'APPROACH';
+  /** Published identifier, e.g. "SERFR4", "TRUKN2", "I28L". */
+  name: string;
+  /** Long name, e.g. "ILS RWY 28L". */
+  label?: string;
+  /** En-route transition (SID, STAR) or approach transition (IAF), if any. */
+  transition?: string;
+  /** Runway ends it serves. */
+  runways: string[];
+  /** The fixes flown inside the airspace, in published order, with their restrictions. */
+  legs: ProcedureLeg[];
+  /** STAR: where the published path enters the airspace, and the published fix before it (outside). */
+  entry?: { x: number; y: number; heading: number; from?: string };
+  /** SID: the exit gate (a fix of kind 'exit') the path leaves through, when it leaves the airspace. */
+  exitGate?: string;
+  /** Heading flown after the last fix (a published heading leg, e.g. "expect radar vectors"), degrees true. */
+  endHeading?: number;
+  /** The whole published path, fix by fix (including points outside the airspace), for reference. */
+  path: string[];
+  /** The path in the flat plane for drawing (nm; may extend beyond the airspace). */
+  track: { x: number; y: number }[];
+}
+
+/** A published holding pattern. */
+export interface PublishedHold {
+  fix: string;
+  /** Inbound course, degrees true. */
+  inbound: number;
+  turn: 'L' | 'R';
+  /** Leg length: minutes (as seconds) or nm, as published. */
+  legSec?: number;
+  legNm?: number;
+  alt?: AltitudeRestriction;
+  /** The procedure it is published on, e.g. "I28L missed approach". */
+  procedure: string;
 }
 
 /** Where arrivals come from: a point on the boundary on the track from a real fix outside the airspace. */
@@ -197,6 +281,13 @@ export interface Airport {
   entryGates?: EntryGate[];
   /** Where the real navigation data comes from, for display (e.g. "AIP India, AIRAC AMDT 11-26, effective 26 Nov 2026"). */
   navDataSources?: string[];
+  /**
+   * Published SIDs, STARs and approaches (from 0.27.0). With STARs, arrivals enter
+   * on a STAR and fly it; with SIDs, departures are given one for their runway.
+   */
+  procedures?: AirportProcedure[];
+  /** Published holding patterns: "H FIX" without a turn direction flies the published hold. */
+  holds?: PublishedHold[];
 }
 
 export interface Wind {
@@ -279,6 +370,10 @@ export type Command =
   /** A waiting departure: hold short of the runway at an intersection (or full length without one). */
   | { type: 'holdShort'; callsign: string; runway?: string; intersection?: string }
   | { type: 'hold'; callsign: string; fix?: string; turn?: 'L' | 'R' }
+  /** Fly a published procedure (STAR, SID or approach transition) from the next of its fixes ahead. */
+  | { type: 'procedure'; callsign: string; name: string; transition?: string }
+  /** Descend (or climb) via: follow the published altitude and speed restrictions of the procedure being flown. */
+  | { type: 'via'; callsign: string }
   | { type: 'goAround'; callsign: string }
   // Session controls, not ATC instructions: logged for replay, not counted as commands issued.
   // `callsign` is '' for the ones that act on the whole session.
